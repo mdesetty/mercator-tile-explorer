@@ -8,7 +8,7 @@ import type {
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { layers, namedFlavor } from '@protomaps/basemaps';
-import { buildGreatCircleArc, polygonCentroid } from '../lib/geodesy';
+import { buildGreatCircleArc, polygonCentroid, splitPolylineAtAntimeridian } from '../lib/geodesy';
 import {
   generateMercatorGridGeoJson,
   latLonToTile,
@@ -545,6 +545,10 @@ function buildProtomapsStyle(
       id: 'aviation-routes-active-glow',
       type: 'line',
       source: SOURCE_ROUTES_ACTIVE,
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
       paint: {
         'line-color': [
           'match',
@@ -564,6 +568,10 @@ function buildProtomapsStyle(
       id: 'aviation-routes-active',
       type: 'line',
       source: SOURCE_ROUTES_ACTIVE,
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
       paint: {
         'line-color': [
           'match',
@@ -582,6 +590,10 @@ function buildProtomapsStyle(
       id: 'aviation-routes-remaining-glow',
       type: 'line',
       source: SOURCE_ROUTES_REMAINING,
+      layout: {
+        'line-cap': 'round',
+        'line-join': 'round',
+      },
       paint: {
         'line-color': [
           'match',
@@ -601,6 +613,9 @@ function buildProtomapsStyle(
       id: 'aviation-routes-remaining',
       type: 'line',
       source: SOURCE_ROUTES_REMAINING,
+      layout: {
+        'line-join': 'round',
+      },
       paint: {
         'line-color': [
           'match',
@@ -1158,6 +1173,20 @@ export function MapCanvas({
       const originalLines: Feature<LineString>[] = [];
       const endpointFeatures: Feature<Point>[] = [];
 
+      const pushSplitRoute = (
+        target: Feature<LineString>[],
+        coords: [number, number][],
+        properties: Record<string, unknown>,
+      ) => {
+        for (const seg of splitPolylineAtAntimeridian(coords)) {
+          target.push({
+            type: 'Feature',
+            properties,
+            geometry: { type: 'LineString', coordinates: seg },
+          });
+        }
+      };
+
       if (selectedFlightAsset) {
         const f = selectedFlightAsset;
         const routeProps = {
@@ -1168,14 +1197,7 @@ export function MapCanvas({
 
         if (f.routeWaypoints && f.routeWaypoints.length >= 2) {
           // Simulator flights follow exact planned/rerouted waypoints directly
-          activeLines.push({
-            type: 'Feature',
-            properties: routeProps,
-            geometry: {
-              type: 'LineString',
-              coordinates: f.routeWaypoints,
-            },
-          });
+          pushSplitRoute(activeLines, f.routeWaypoints, routeProps);
         } else if (f.origin && f.destination) {
           // Live ADS-B flights: anchor both legs directly through the aircraft's live position
           // Solid arc (DEP -> aircraft) + dashed arc (aircraft -> ARR)
@@ -1190,25 +1212,13 @@ export function MapCanvas({
             28,
           );
           if (flownArc.length >= 2) {
-            activeLines.push({
-              type: 'Feature',
-              properties: routeProps,
-              geometry: { type: 'LineString', coordinates: flownArc },
-            });
+            pushSplitRoute(activeLines, flownArc, routeProps);
           }
           if (remainingArc.length >= 2) {
-            remainingLines.push({
-              type: 'Feature',
-              properties: routeProps,
-              geometry: { type: 'LineString', coordinates: remainingArc },
-            });
+            pushSplitRoute(remainingLines, remainingArc, routeProps);
           }
         } else if (f.trail && f.trail.length >= 2) {
-          activeLines.push({
-            type: 'Feature',
-            properties: routeProps,
-            geometry: { type: 'LineString', coordinates: f.trail },
-          });
+          pushSplitRoute(activeLines, f.trail, routeProps);
         }
 
         if (f.origin && f.destination) {
@@ -1239,14 +1249,7 @@ export function MapCanvas({
         }
 
         if (f.originalRouteWaypoints && f.originalRouteWaypoints.length >= 2) {
-          originalLines.push({
-            type: 'Feature',
-            properties: { id: f.id },
-            geometry: {
-              type: 'LineString',
-              coordinates: f.originalRouteWaypoints,
-            },
-          });
+          pushSplitRoute(originalLines, f.originalRouteWaypoints, { id: f.id });
         }
       }
 
@@ -1856,7 +1859,9 @@ export function MapCanvas({
         } else {
           // Already in 2D and a cell/place was selected: pan smoothly in 2D if outside current view
           const cur = map.getCenter();
-          const distDeg = Math.hypot(cur.lng - tileCenter.lon, cur.lat - tileCenter.lat);
+          const rawDLon = Math.abs(cur.lng - tileCenter.lon);
+          const dLon = rawDLon > 180 ? 360 - rawDLon : rawDLon;
+          const distDeg = Math.hypot(dLon, cur.lat - tileCenter.lat);
           if (distDeg > 10) {
             await zoomIntoTileAs2D(tile, lat, lon, label, false, 780);
             if (animationRunIdRef.current !== runId) return;

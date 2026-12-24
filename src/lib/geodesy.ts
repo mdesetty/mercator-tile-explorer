@@ -53,8 +53,33 @@ export function movePoint(
   return { lat: nextLat, lon: nextLon };
 }
 
+const MAX_SAFE_LAT = 85.0511;
+
+function clampSafeLat(lat: number): number {
+  return Math.max(-MAX_SAFE_LAT, Math.min(MAX_SAFE_LAT, lat));
+}
+
+function normalizeLon(lon: number, preferPositive180 = false): number {
+  let w = ((lon + 180) % 360 + 360) % 360 - 180;
+  if (w === -180 && (preferPositive180 || lon > 0)) {
+    w = 180;
+  }
+  return w;
+}
+
+function toUnitVec(lonDeg: number, latDeg: number): [number, number, number] {
+  const phi = latDeg * DEG_TO_RAD;
+  const lam = lonDeg * DEG_TO_RAD;
+  const cosPhi = Math.cos(phi);
+  return [cosPhi * Math.cos(lam), cosPhi * Math.sin(lam), Math.sin(phi)];
+}
+
 /**
  * Computes a smooth spherical great-circle polyline `[lon, lat][]` between two points.
+ * - Handles nearly antipodal endpoints via an orthogonal axis.
+ * - Adapts base segment density to angular distance.
+ * - Guards against exact-pole `atan2(0, 0)` longitude singularities.
+ * - Recursively bisects high-latitude steps whose shortest longitude delta exceeds 6°.
  */
 export function buildGreatCircleArc(
   from: [number, number],
@@ -64,18 +89,8 @@ export function buildGreatCircleArc(
   const [lon1, lat1] = from;
   const [lon2, lat2] = to;
 
-  const phi1 = lat1 * DEG_TO_RAD;
-  const lam1 = lon1 * DEG_TO_RAD;
-  const phi2 = lat2 * DEG_TO_RAD;
-  const lam2 = lon2 * DEG_TO_RAD;
-
-  const x1 = Math.cos(phi1) * Math.cos(lam1);
-  const y1 = Math.cos(phi1) * Math.sin(lam1);
-  const z1 = Math.sin(phi1);
-
-  const x2 = Math.cos(phi2) * Math.cos(lam2);
-  const y2 = Math.cos(phi2) * Math.sin(lam2);
-  const z2 = Math.sin(phi2);
+  const [x1, y1, z1] = toUnitVec(lon1, lat1);
+  const [x2, y2, z2] = toUnitVec(lon2, lat2);
 
   const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
   const omega = Math.acos(dot);
@@ -84,20 +99,189 @@ export function buildGreatCircleArc(
     return [from, to];
   }
 
-  const sinOmega = Math.sin(omega);
-  const pts: [number, number][] = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const a = Math.sin((1 - t) * omega) / sinOmega;
-    const b = Math.sin(t * omega) / sinOmega;
-    const x = a * x1 + b * x2;
-    const y = a * y1 + b * y2;
-    const z = a * z1 + b * z2;
-    const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * RAD_TO_DEG;
-    const lon = Math.atan2(y, x) * RAD_TO_DEG;
-    pts.push([lon, lat]);
+  const isAntipodal = Math.PI - omega < 1e-5;
+  let ox = 0;
+  let oy = 0;
+  let oz = 0;
+  if (isAntipodal) {
+    // Pick a stable unit vector orthogonal to v1 (prefer non-parallel axis)
+    const refX = Math.abs(x1) < 0.9 ? 1 : 0;
+    const refY = Math.abs(x1) < 0.9 ? 0 : 1;
+    const refZ = 0;
+    const cx = y1 * refZ - z1 * refY;
+    const cy = z1 * refX - x1 * refZ;
+    const cz = x1 * refY - y1 * refX;
+    const len = Math.hypot(cx, cy, cz) || 1;
+    ox = cx / len;
+    oy = cy / len;
+    oz = cz / len;
   }
+
+  const sinOmega = Math.sin(omega);
+
+  const sampleAt = (t: number): [number, number] => {
+    const sampleVec = (u: number): [number, number, number] => {
+      if (isAntipodal) {
+        const angle = u * Math.PI;
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        return [c * x1 + s * ox, c * y1 + s * oy, c * z1 + s * oz];
+      }
+      const a = Math.sin((1 - u) * omega) / sinOmega;
+      const b = Math.sin(u * omega) / sinOmega;
+      return [a * x1 + b * x2, a * y1 + b * y2, a * z1 + b * z2];
+    };
+
+    let [x, y, z] = sampleVec(t);
+    if (Math.hypot(x, y) < 1e-9) {
+      // Avoid atan2(0, 0) longitude spike when a point hits an exact ±90° pole
+      const nudgedT = t < 0.5 ? t + 1e-4 : t - 1e-4;
+      [x, y, z] = sampleVec(nudgedT);
+    }
+
+    const lat = Math.atan2(z, Math.hypot(x, y)) * RAD_TO_DEG;
+    const lon = Math.atan2(y, x) * RAD_TO_DEG;
+    return [lon, lat];
+  };
+
+  const shortestDlon = (a: number, b: number): number => {
+    const raw = Math.abs(b - a);
+    return raw > 180 ? 360 - raw : raw;
+  };
+
+  const baseSegments = Math.max(segments, Math.min(128, Math.ceil(omega * RAD_TO_DEG * 1.2)));
+  const pts: [number, number][] = [];
+
+  const subdivide = (t0: number, p0: [number, number], t1: number, p1: [number, number], depth: number) => {
+    if (depth < 6 && shortestDlon(p0[0], p1[0]) > 6) {
+      const tm = (t0 + t1) / 2;
+      const pm = sampleAt(tm);
+      subdivide(t0, p0, tm, pm, depth + 1);
+      subdivide(tm, pm, t1, p1, depth + 1);
+      return;
+    }
+    pts.push(p1);
+  };
+
+  let prevT = 0;
+  let prevP = sampleAt(0);
+  pts.push(prevP);
+
+  for (let i = 1; i <= baseSegments; i++) {
+    const currT = i / baseSegments;
+    const currP = sampleAt(currT);
+    subdivide(prevT, prevP, currT, currP, 0);
+    prevT = currT;
+    prevP = currP;
+  }
+
   return pts;
+}
+
+/**
+ * Splits a `[lon, lat][]` polyline into clean GeoJSON LineString segments whenever it
+ * crosses the ±180° antimeridian or the ±85.0511° Web Mercator polar cap boundary,
+ * preventing MapLibre from drawing horizontal wrap-around streaks or polar rings.
+ */
+export function splitPolylineAtAntimeridian(coords: [number, number][]): [number, number][][] {
+  if (coords.length < 2) return [];
+
+  const rawPts: [number, number][] = coords.map(([lon, lat]) => [
+    normalizeLon(lon),
+    lat,
+  ]);
+
+  const segments: [number, number][][] = [];
+
+  const computeCrossingLat = (p1: [number, number], p2: [number, number]): number => {
+    const [x1, y1, z1] = toUnitVec(p1[0], p1[1]);
+    const [x2, y2, z2] = toUnitVec(p2[0], p2[1]);
+    const dy = y1 - y2;
+    if (Math.abs(dy) > 1e-12) {
+      const u = Math.max(0, Math.min(1, y1 / dy));
+      const cx = (1 - u) * x1 + u * x2;
+      const cz = (1 - u) * z1 + u * z2;
+      return clampSafeLat(Math.atan2(cz, Math.abs(cx)) * RAD_TO_DEG);
+    }
+    return clampSafeLat((p1[1] + p2[1]) / 2);
+  };
+
+  const polarCapCrossLon = (
+    p1: [number, number],
+    p2: [number, number],
+    capLat: number,
+  ): number => {
+    const dLat = p2[1] - p1[1];
+    const t = Math.abs(dLat) > 1e-12 ? Math.max(0, Math.min(1, (capLat - p1[1]) / dLat)) : 0;
+    const dLonShort = ((p2[0] - p1[0] + 540) % 360) - 180;
+    return normalizeLon(p1[0] + t * dLonShort);
+  };
+
+  const pushUnique = (line: [number, number][], pt: [number, number]) => {
+    const last = line[line.length - 1];
+    if (!last || Math.abs(last[0] - pt[0]) > 1e-9 || Math.abs(last[1] - pt[1]) > 1e-9) {
+      line.push(pt);
+    }
+  };
+
+  let current: [number, number][] =
+    Math.abs(rawPts[0][1]) <= MAX_SAFE_LAT ? [rawPts[0]] : [];
+
+  const appendInsideSegment = (prev: [number, number], curr: [number, number]) => {
+    const dLon = curr[0] - prev[0];
+    if (Math.abs(dLon) > 180) {
+      const crossLat = computeCrossingLat(prev, curr);
+      // Eastward crossing (e.g., +178 -> -178): exit at +180, re-enter at -180
+      // Westward crossing (e.g., -178 -> +178): exit at -180, re-enter at +180
+      const exitLon = dLon < -180 ? 180 : -180;
+      const enterLon = -exitLon;
+
+      pushUnique(current, [exitLon, crossLat]);
+      if (current.length >= 2) {
+        segments.push(current);
+      }
+      current = [[enterLon, crossLat]];
+      pushUnique(current, curr);
+    } else {
+      pushUnique(current, curr);
+    }
+  };
+
+  for (let i = 1; i < rawPts.length; i++) {
+    const prev = rawPts[i - 1];
+    const curr = rawPts[i];
+    const prevIn = Math.abs(prev[1]) <= MAX_SAFE_LAT;
+    const currIn = Math.abs(curr[1]) <= MAX_SAFE_LAT;
+
+    if (!prevIn && !currIn) {
+      continue;
+    }
+
+    if (prevIn && !currIn) {
+      const capLat = curr[1] > 0 ? MAX_SAFE_LAT : -MAX_SAFE_LAT;
+      const capPt: [number, number] = [polarCapCrossLon(prev, curr, capLat), capLat];
+      if (current.length === 0) current = [prev];
+      appendInsideSegment(prev, capPt);
+      if (current.length >= 2) {
+        segments.push(current);
+      }
+      current = [];
+    } else if (!prevIn && currIn) {
+      const capLat = prev[1] > 0 ? MAX_SAFE_LAT : -MAX_SAFE_LAT;
+      const capPt: [number, number] = [polarCapCrossLon(prev, curr, capLat), capLat];
+      current = [capPt];
+      appendInsideSegment(capPt, curr);
+    } else {
+      if (current.length === 0) current = [prev];
+      appendInsideSegment(prev, curr);
+    }
+  }
+
+  if (current.length >= 2) {
+    segments.push(current);
+  }
+
+  return segments;
 }
 
 export function buildMultiLegArc(
