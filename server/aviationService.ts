@@ -139,22 +139,22 @@ export function validateAndOrientRoute(
 
   // Corridor ellipse envelope: accommodates ATC airways & weather deviations while
   // rejecting stale routes from completely different city pairs.
-  const maxExcessNm = Math.min(260, Math.max(85, legNm * 0.28));
-  if (excessNm > maxExcessNm) {
+  const maxExcessNm = Math.min(180, Math.max(45, legNm * 0.18));
+  if (excessNm > maxExcessNm || dOrig > legNm + maxExcessNm || dDest > legNm + maxExcessNm) {
     return null;
   }
 
-  // Once clear of terminal maneuvering (35 NM), verify track aligns with destination or return leg
-  if (dOrig > 35 && dDest > 35 && Number.isFinite(headingDeg)) {
+  // Once clear of terminal maneuvering (30 NM), verify track aligns with destination or return leg
+  if (dOrig > 30 && dDest > 30 && Number.isFinite(headingDeg)) {
     const brgToDest = bearingDeg(lat, lon, destination.lat, destination.lon);
     const brgToOrig = bearingDeg(lat, lon, origin.lat, origin.lon);
     const diffToDest = angleDiffDeg(headingDeg, brgToDest);
     const diffToOrig = angleDiffDeg(headingDeg, brgToOrig);
 
-    if (diffToDest > 105 && diffToOrig < 75) {
+    if (diffToDest > 105 && diffToOrig <= 65) {
       return { origin: destination, destination: origin };
     }
-    if (diffToDest > 95) {
+    if (diffToDest > 75) {
       return null;
     }
   }
@@ -395,7 +395,13 @@ export async function lookupFlightRoute(rawCallsign: string): Promise<RouteCache
 }
 
 function applyRouteMetrics(flight: TrackableAsset, entry: RouteCacheEntry): void {
-  if (!entry.origin || !entry.destination) return;
+  if (!entry.origin || !entry.destination) {
+    flight.origin = undefined;
+    flight.destination = undefined;
+    flight.remainingNm = undefined;
+    flight.etaMinutes = undefined;
+    return;
+  }
 
   const verified = validateAndOrientRoute(
     flight.lat,
@@ -406,6 +412,10 @@ function applyRouteMetrics(flight: TrackableAsset, entry: RouteCacheEntry): void
   );
   if (!verified) {
     // Reject stale/mismatched static callsign route so we never plot a detached line
+    flight.origin = undefined;
+    flight.destination = undefined;
+    flight.remainingNm = undefined;
+    flight.etaMinutes = undefined;
     return;
   }
 
@@ -428,7 +438,6 @@ export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 1
   const toQuery: TrackableAsset[] = [];
 
   for (const f of flights) {
-    if (!/^[A-Z]{3}\d/.test(f.callsign)) continue;
     const cached = routeCache.get(f.callsign);
     if (cached) {
       const ttl = cached.origin && cached.destination ? ROUTE_HIT_TTL_MS : ROUTE_MISS_TTL_MS;
@@ -437,6 +446,7 @@ export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 1
         continue;
       }
     }
+    if (!/^[A-Z]{3}\d/.test(f.callsign)) continue;
     if (toQuery.length < maxBatch) {
       toQuery.push(f);
     }
@@ -494,8 +504,6 @@ async function refreshAdsbCache(): Promise<void> {
       const heading = typeof ac.track === 'number' ? Math.round(ac.track) % 360 : 0;
       const { alerts, severity } = evaluateLiveAlerts(ac, altFt, vRate);
 
-      const cachedRoute = routeCache.get(callsign);
-
       byHex.set(ac.hex, {
         id: ac.hex,
         callsign,
@@ -511,8 +519,6 @@ async function refreshAdsbCache(): Promise<void> {
         groundSpeedKts: gs,
         headingDeg: heading,
         squawk: ac.squawk?.trim(),
-        origin: cachedRoute?.origin,
-        destination: cachedRoute?.destination,
         phase: inferPhase(altFt, vRate),
         severity,
         alerts,
