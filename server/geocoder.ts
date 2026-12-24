@@ -1,3 +1,4 @@
+import { findAirportByCode } from './airports.js';
 import { WORLD_PLACES, type OfflinePlace } from './worldCities.js';
 
 export interface GeocodeResult {
@@ -172,6 +173,22 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 4000): Promise<unkn
 export async function forwardGeocode(query: string, limit = 6): Promise<GeocodeResult[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
+
+  // Support direct ICAO/IATA airport code lookup (e.g. KJFK, LHR, HND)
+  const airport = findAirportByCode(trimmed);
+  if (airport) {
+    return [
+      {
+        name: `${airport.icao}${airport.iata ? ` (${airport.iata})` : ''} · ${airport.name}`,
+        displayName: `${airport.name}, ${airport.city}, ${airport.country}`,
+        country: airport.country,
+        lat: airport.lat,
+        lon: airport.lon,
+        type: 'airport',
+        source: 'offline',
+      },
+    ];
+  }
 
   // Support direct "lat, lon" input
   const coords = parseCoordinateQuery(trimmed);

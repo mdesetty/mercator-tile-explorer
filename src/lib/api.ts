@@ -1,4 +1,9 @@
+import { MAJOR_AIRPORTS, findAirportByCode } from '../../server/airports';
 import { WORLD_PLACES, type OfflinePlace } from '../../server/worldCities';
+import type {
+  AviationWeatherPayload,
+  LiveFlightsResponse,
+} from '../types/dispatch';
 
 export interface TilesetSummary {
   id: string;
@@ -65,9 +70,25 @@ function toOfflineResult(place: OfflinePlace): GeocodeResult {
 }
 
 function clientOfflineSearch(query: string, limit = 6): GeocodeResult[] {
-  const coordMatch = query
-    .trim()
-    .match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+  const trimmed = query.trim();
+
+  // Direct ICAO / IATA airport code match
+  const airport = findAirportByCode(trimmed);
+  if (airport) {
+    return [
+      {
+        name: `${airport.icao}${airport.iata ? ` (${airport.iata})` : ''} · ${airport.name}`,
+        displayName: `${airport.name}, ${airport.city}, ${airport.country}`,
+        country: airport.country,
+        lat: airport.lat,
+        lon: airport.lon,
+        type: 'airport',
+        source: 'offline',
+      },
+    ];
+  }
+
+  const coordMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
   if (coordMatch) {
     const lat = Number.parseFloat(coordMatch[1]);
     const lon = Number.parseFloat(coordMatch[2]);
@@ -76,9 +97,30 @@ function clientOfflineSearch(query: string, limit = 6): GeocodeResult[] {
     }
   }
 
-  const q = normalize(query);
+  const q = normalize(trimmed);
   if (!q) return [];
-  const scored: { place: OfflinePlace; score: number }[] = [];
+  const scored: { result: GeocodeResult; score: number }[] = [];
+
+  for (const ap of MAJOR_AIRPORTS) {
+    const icao = ap.icao.toLowerCase();
+    const iata = (ap.iata || '').toLowerCase();
+    const name = normalize(ap.name);
+    if (icao.startsWith(q) || (iata && iata === q) || name.includes(q)) {
+      scored.push({
+        result: {
+          name: `${ap.icao}${ap.iata ? ` (${ap.iata})` : ''} · ${ap.name}`,
+          displayName: `${ap.name}, ${ap.city}, ${ap.country}`,
+          country: ap.country,
+          lat: ap.lat,
+          lon: ap.lon,
+          type: 'airport',
+          source: 'offline',
+        },
+        score: icao === q || iata === q ? 110 : 75,
+      });
+    }
+  }
+
   for (const place of WORLD_PLACES) {
     const nameNorm = normalize(place.name);
     const countryNorm = normalize(place.country);
@@ -88,10 +130,11 @@ function clientOfflineSearch(query: string, limit = 6): GeocodeResult[] {
     else if (nameNorm.startsWith(q) || aliases.some((a) => a.startsWith(q))) score = 80;
     else if (nameNorm.includes(q) || aliases.some((a) => a.includes(q))) score = 60;
     else if (countryNorm.startsWith(q)) score = 40;
-    if (score > 0) scored.push({ place, score });
+    if (score > 0) scored.push({ result: toOfflineResult(place), score });
   }
-  scored.sort((a, b) => b.score - a.score || a.place.name.localeCompare(b.place.name));
-  return scored.slice(0, limit).map((s) => toOfflineResult(s.place));
+
+  scored.sort((a, b) => b.score - a.score || a.result.name.localeCompare(b.result.name));
+  return scored.slice(0, limit).map((s) => s.result);
 }
 
 function clientOfflineReverse(lat: number, lon: number): GeocodeResult {
@@ -122,7 +165,7 @@ function clientOfflineReverse(lat: number, lon: number): GeocodeResult {
   const ns = lat >= 0 ? 'N' : 'S';
   const ew = lon >= 0 ? 'E' : 'W';
   return {
-    name: 'Open Ocean / Remote Area',
+    name: 'Open Ocean / Oceanic FIR',
     displayName: `${Math.abs(lat).toFixed(3)}°${ns}, ${Math.abs(lon).toFixed(3)}°${ew} (nearest: ${nearest.name})`,
     lat,
     lon,
@@ -187,4 +230,39 @@ export async function reverseGeocodePoint(
   }
 
   return clientOfflineReverse(lat, lon);
+}
+
+export async function fetchLiveFlights(
+  carriers: string[],
+  includeAll: boolean,
+  signal?: AbortSignal,
+): Promise<LiveFlightsResponse> {
+  const params = new URLSearchParams();
+  if (carriers.length > 0) params.set('carriers', carriers.join(','));
+  if (includeAll) params.set('all', 'true');
+  const res = await fetch(`/api/aviation/flights?${params.toString()}`, { signal });
+  if (!res.ok) {
+    throw new Error(`Live ADS-B feed error (${res.status})`);
+  }
+  return res.json();
+}
+
+export async function fetchAviationWeather(
+  signal?: AbortSignal,
+): Promise<AviationWeatherPayload> {
+  try {
+    const res = await fetch('/api/aviation/weather', { signal });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+  }
+
+  return {
+    updatedAtMs: Date.now(),
+    airports: MAJOR_AIRPORTS,
+    sigmets: [],
+    radar: null,
+  };
 }

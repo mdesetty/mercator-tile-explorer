@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
+import { getAviationWeather, getLiveFlights } from './aviationService.js';
 import { forwardGeocode, reverseGeocode } from './geocoder.js';
 import { LocalProtomapsService } from './pmtilesService.js';
 
@@ -250,6 +251,69 @@ app.get('/api/reverse', async (req, res) => {
     res.json({ result });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Live ADS-B flights (adsb.lol + routeset enrichment, cached every 10s)
+app.get('/api/aviation/flights', async (req, res) => {
+  try {
+    const carriersRaw = typeof req.query.carriers === 'string' ? req.query.carriers : '';
+    const carriers = carriersRaw
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    const includeAll = req.query.all === 'true' || req.query.all === '1';
+    const limitRaw = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 240;
+    const limit = Number.isNaN(limitRaw) ? 240 : limitRaw;
+
+    const payload = await getLiveFlights({ carriers, includeAll, limit });
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Live Aviation Weather: METARs, global SIGMETs, RainViewer radar meta & airport catalog
+app.get('/api/aviation/weather', async (_req, res) => {
+  try {
+    const payload = await getAviationWeather();
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Same-origin proxy for RainViewer live precipitation radar raster tiles
+app.get('/api/aviation/radar/:z/:x/:y.png', async (req, res) => {
+  try {
+    const weather = await getAviationWeather();
+    if (!weather.radar) {
+      res.status(204).end();
+      return;
+    }
+    const { z, x, y } = req.params;
+    const upstreamUrl = weather.radar.tileUrlTemplate
+      .replace('{z}', encodeURIComponent(z))
+      .replace('{x}', encodeURIComponent(x))
+      .replace('{y}', encodeURIComponent(y));
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    const upstream = await fetch(upstreamUrl, { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (!upstream.ok) {
+      res.status(204).end();
+      return;
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buf);
+  } catch {
+    res.status(204).end();
   }
 });
 

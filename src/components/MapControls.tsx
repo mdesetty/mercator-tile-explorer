@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import {
+  CloudLightning,
+  CloudRain,
   Globe,
   Grid3X3,
   Layers,
   Minus,
   Plus,
+  RadioTower,
   Tag,
 } from 'lucide-react';
 import type { TilesetSummary } from '../lib/api';
@@ -12,10 +15,10 @@ import type { BasemapTheme, ProjectionMode } from './MapCanvas';
 
 const ZOOM_PRESETS = [3, 4, 5, 6];
 const THEMES: { id: BasemapTheme; label: string }[] = [
+  { id: 'dark', label: 'Dark' },
   { id: 'light', label: 'Light' },
   { id: 'grayscale', label: 'Grey' },
   { id: 'white', label: 'White' },
-  { id: 'dark', label: 'Dark' },
 ];
 
 interface MapControlsProps {
@@ -25,6 +28,12 @@ interface MapControlsProps {
   onToggleGrid: () => void;
   showTileLabels: boolean;
   onToggleTileLabels: () => void;
+  showSigmets: boolean;
+  onToggleSigmets: () => void;
+  showRadar: boolean;
+  onToggleRadar: () => void;
+  showAirports: boolean;
+  onToggleAirports: () => void;
   theme: BasemapTheme;
   onThemeChange: (theme: BasemapTheme) => void;
   tilesets: TilesetSummary[];
@@ -49,6 +58,12 @@ export function MapControls({
   onToggleGrid,
   showTileLabels,
   onToggleTileLabels,
+  showSigmets,
+  onToggleSigmets,
+  showRadar,
+  onToggleRadar,
+  showAirports,
+  onToggleAirports,
   theme,
   onThemeChange,
   tilesets,
@@ -64,10 +79,10 @@ export function MapControls({
   const activeTileset = tilesets.find((t) => t.id === activeTilesetId);
 
   return (
-    <aside className="controls-stack" aria-label="Map and Web Mercator grid controls">
+    <aside className="controls-stack" aria-label="Map, sector grid, and aviation weather controls">
       <div className="panel zoom-control-card">
         <div className="control-header">
-          <span className="control-label">Mercator Grid Z</span>
+          <span className="control-label">Sector Grid Z</span>
           <span className="control-meta">
             Z{gridZoom} · {tilesPerAxis}×{tilesPerAxis}
           </span>
@@ -120,22 +135,43 @@ export function MapControls({
           type="button"
           className={`tool-btn ${showGrid ? 'active' : ''}`}
           onClick={onToggleGrid}
-          title="Toggle grey Web Mercator tile grid"
+          title="Toggle Web Mercator sector grid & traffic heat"
         >
           <Grid3X3 size={14} />
           <span>Grid</span>
         </button>
 
         <button
-          id="toggle-labels-btn"
+          id="toggle-sigmets-btn"
           type="button"
-          className={`tool-btn ${showTileLabels && showGrid ? 'active' : ''}`}
-          onClick={onToggleTileLabels}
-          disabled={!showGrid}
-          title="Toggle Z/X/Y tile labels"
+          className={`tool-btn ${showSigmets ? 'active' : ''}`}
+          onClick={onToggleSigmets}
+          title="Toggle live SIGMET / Convective hazard polygons"
         >
-          <Tag size={14} />
-          <span>Z/X/Y</span>
+          <CloudLightning size={14} />
+          <span>SIGMET</span>
+        </button>
+
+        <button
+          id="toggle-radar-btn"
+          type="button"
+          className={`tool-btn ${showRadar ? 'active' : ''}`}
+          onClick={onToggleRadar}
+          title="Toggle RainViewer live global precipitation radar"
+        >
+          <CloudRain size={14} />
+          <span>Radar</span>
+        </button>
+
+        <button
+          id="toggle-airports-btn"
+          type="button"
+          className={`tool-btn ${showAirports ? 'active' : ''}`}
+          onClick={onToggleAirports}
+          title="Toggle airport METAR flight-category dots"
+        >
+          <RadioTower size={14} />
+          <span>METAR</span>
         </button>
 
         <button
@@ -154,7 +190,7 @@ export function MapControls({
           type="button"
           className={`tool-btn ${drawerOpen ? 'active' : ''}`}
           onClick={() => setDrawerOpen((prev) => !prev)}
-          title="Local Protomaps basemap settings"
+          title="Protomaps basemap & grid label settings"
           aria-expanded={drawerOpen}
         >
           <Layers size={14} />
@@ -180,6 +216,20 @@ export function MapControls({
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="drawer-toggle-row">
+            <span className="control-label">Tile Z/X/Y + Traffic Labels</span>
+            <button
+              id="toggle-labels-btn"
+              type="button"
+              className={`tool-btn ${showTileLabels && showGrid ? 'active' : ''}`}
+              onClick={onToggleTileLabels}
+              disabled={!showGrid}
+            >
+              <Tag size={13} />
+              <span>{showTileLabels ? 'On' : 'Off'}</span>
+            </button>
           </div>
 
           <div>

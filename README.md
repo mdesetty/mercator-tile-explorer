@@ -1,11 +1,20 @@
-# Mercator Tile Explorer
+# AeroDispatch — 3D Globe Flight Dispatcher & Web Mercator Tracker
 
-Interactive MapLibre GL JS world map powered by an embedded **local Protomaps PMTiles basemap service**, featuring:
+Commercial airline flight dispatcher workspace built on **MapLibre GL JS (3D Globe ↔ 2D Tactical Map)** with an embedded **local Protomaps PMTiles basemap service**, live free ADS-B & aviation weather feeds, structured voice commands, and an interactive dispatch scenario simulator. Architected on a vehicle-agnostic `TrackableAsset` model (`commercial | charter | cargo | uav`) for future charter and drone/cargo fleet expansion.
 
-- **Built-in Local Protomaps Service**: Serves TileJSON 3.0, individual `.mvt` vector tiles, raw `.pmtiles` with HTTP Range support, and local Protomaps sprites + Noto Sans glyph PBFs directly from the app server.
-- **Bundled Global Basemap**: Ships with `tiles/world-z6.pmtiles` (official Protomaps v4 global vector basemap, z0–z6) out of the box. Drop any additional regional or full-planet `.pmtiles` file into `tiles/` to switch archives from the Basemap drawer.
-- **Voice & Text Search + Reverse Geocoding**: Speak (Web Speech API) or type any city, place, or `lat, lon` coordinate worldwide, or click any tile on the map to reverse-geocode it (Nominatim with automatic offline world-cities atlas fallback).
-- **Web Mercator Grid & Two-Stage Blue Highlight Animation**: Displays a configurable grey Web Mercator tile grid (default `Z4`, adjustable `Z2–Z10`), highlights the target tile in blue on the world map first, and then smoothly zooms into the highlighted tile.
+## Key Capabilities
+
+- **3D Globe ↔ 2D Tactical Map Choreography**: Launches on a Dark Tactical 3D Globe (`Protomaps Dark` default, `Light / Grey / White` 1 click away). Selecting a flight, airport, city, or tile spins the 3D globe to the target, highlights its Web Mercator sector tile in blue, and smoothly unwraps into a flat 2D tactical map.
+- **Dual-Purpose Web Mercator Sector Grid**: Configurable grey Web Mercator grid (`Z2–Z10`, default `Z4`) displaying live aircraft traffic counts (`4/4/5 · 29✈`) and amber/red hazard heat shading when SIGMETs or alerted flights intersect a sector.
+- **Live Free Aviation Feeds** (zero API keys required):
+  - **Live ADS-B (`api.adsb.lol`)**: Server-polled & cached across 7 global corridors every 10s with 60fps client-side dead-reckoning interpolation and `routeset` origin → destination great-circle arcs.
+  - **AviationWeather.gov**: Live global International SIGMET hazard polygons (`TS`, `TURB`, `ICE`, `ASH`) and airport METAR flight-category dots (`VFR / MVFR / IFR / LIFR`).
+  - **RainViewer**: Toggleable live global precipitation radar raster overlay.
+- **Interactive Scenario Simulator Mode** (`Play/Pause` + `1x / 5x / 20x` speed):
+  1. **Convective Weather Cell & Reroute**: Moving supercell polygon intersecting an active corridor with real-time conflict alerts and 1-click **Suggest Reroute** (computes & plots an emerald detour waypoint arc with `+NM / +min ETA` delta).
+  2. **Holding Pattern & Fuel-Alert Escalation**: Hub ground stop stacking inbound arrivals into animated holding loops with fuel countdowns (`Advisory → Minimum Fuel`) and 1-click **Divert** with ranked suitable alternates (runway length, distance, METAR category).
+- **Voice-First Dispatch Commands**: Speak or type callsigns (*"Focus UAL 418"*), airports (*"Show KJFK"*), carrier filters (*"Filter Delta"*), alert views (*"Show alerts"*), overlay toggles (*"Show radar"*, *"Hide SIGMETs"*), simulator actions (*"Reroute"*, *"Divert"*), or *"Return to globe"*.
+- **Embedded Local Protomaps Service**: Serves bundled `tiles/world-z6.pmtiles`, local sprites, and Noto Sans glyph PBFs from the same Node.js + Express server. Drop any regional `.pmtiles` archive into `tiles/` or run `npm run extract-region`.
 
 ## Quick Start
 
@@ -14,18 +23,9 @@ npm install
 npm run dev
 ```
 
-Or build and run in production mode:
+Production build & run:
 
 ```bash
 npm run build
 npm start
-```
-
-## Adding High-Zoom Local `.pmtiles` Archives
-
-1. Drop any `.pmtiles` file into `./tiles/` — it appears automatically in the **Layers** drawer.
-2. Or extract any city/region up to zoom 14–15 directly from Protomaps builds using the bundled CLI:
-
-```bash
-npm run extract-region -- tokyo 139.2,35.4,140.2,36.0 14
 ```
