@@ -94,7 +94,9 @@ const SOURCE_SIGMET_LABELS = 'aviation-sigmet-labels-src';
 const SOURCE_ROUTES_FLEET = 'aviation-routes-fleet-src';
 const SOURCE_ROUTES_ACTIVE = 'aviation-routes-active-src';
 const SOURCE_ROUTES_ORIGINAL = 'aviation-routes-original-src';
+const SOURCE_ROUTE_ENDPOINTS = 'aviation-route-endpoints-src';
 const SOURCE_AIRPORTS = 'aviation-airports-src';
+const SOURCE_SELECTED_BEACON = 'aviation-selected-beacon-src';
 const SOURCE_FLIGHTS = 'aviation-flights-src';
 const SOURCE_RADAR = 'aviation-radar-src';
 
@@ -557,7 +559,7 @@ function buildProtomapsStyle(
       },
     },
     {
-      id: 'aviation-routes-active',
+      id: 'aviation-routes-active-glow',
       type: 'line',
       source: SOURCE_ROUTES_ACTIVE,
       paint: {
@@ -570,8 +572,27 @@ function buildProtomapsStyle(
           '#10b981',
           ['match', ['get', 'severity'], 'critical', '#f43f5e', 'warning', '#f59e0b', '#38bdf8'],
         ],
-        'line-width': 2.9,
-        'line-opacity': 0.95,
+        'line-width': 8.5,
+        'line-opacity': 0.34,
+        'line-blur': 4.5,
+      },
+    },
+    {
+      id: 'aviation-routes-active',
+      type: 'line',
+      source: SOURCE_ROUTES_ACTIVE,
+      paint: {
+        'line-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#34d399',
+          'diverting',
+          '#34d399',
+          ['match', ['get', 'severity'], 'critical', '#fb7185', 'warning', '#fbbf24', '#38bdf8'],
+        ],
+        'line-width': 3.1,
+        'line-opacity': 0.96,
       },
     },
 
@@ -616,6 +637,98 @@ function buildProtomapsStyle(
         'text-color': isDark ? '#cbd5e1' : '#334155',
         'text-halo-color': isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.92)',
         'text-halo-width': 1.4,
+      },
+    },
+
+    // Highlighted Origin & Destination Endpoints for Selected Flight
+    {
+      id: 'aviation-route-endpoints-circle',
+      type: 'circle',
+      source: SOURCE_ROUTE_ENDPOINTS,
+      paint: {
+        'circle-radius': 7,
+        'circle-color': [
+          'match',
+          ['get', 'role'],
+          'origin',
+          '#38bdf8',
+          'destination',
+          '#10b981',
+          '#38bdf8',
+        ],
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-width': 2.2,
+      },
+    },
+    {
+      id: 'aviation-route-endpoints-label',
+      type: 'symbol',
+      source: SOURCE_ROUTE_ENDPOINTS,
+      layout: {
+        'text-field': ['get', 'label'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': 11,
+        'text-offset': [0, -1.55],
+        'text-anchor': 'bottom',
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-color': '#f8fafc',
+        'text-halo-color': 'rgba(2, 6, 23, 0.94)',
+        'text-halo-width': 2.2,
+      },
+    },
+
+    // Pulsating Radar Beacon underneath Selected Aircraft
+    {
+      id: 'aviation-selected-beacon-pulse',
+      type: 'circle',
+      source: SOURCE_SELECTED_BEACON,
+      paint: {
+        'circle-radius': 18,
+        'circle-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#10b981',
+          'diverting',
+          '#10b981',
+          ['match', ['get', 'severity'], 'critical', '#f43f5e', 'warning', '#f59e0b', '#38bdf8'],
+        ],
+        'circle-opacity': 0.25,
+        'circle-stroke-width': 2.4,
+        'circle-stroke-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#34d399',
+          'diverting',
+          '#34d399',
+          ['match', ['get', 'severity'], 'critical', '#fb7185', 'warning', '#fbbf24', '#7dd3fc'],
+        ],
+        'circle-stroke-opacity': 0.85,
+      },
+    },
+    {
+      id: 'aviation-selected-beacon-halo',
+      type: 'circle',
+      source: SOURCE_SELECTED_BEACON,
+      paint: {
+        'circle-radius': 13,
+        'circle-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#10b981',
+          'diverting',
+          '#10b981',
+          ['match', ['get', 'severity'], 'critical', '#f43f5e', 'warning', '#f59e0b', '#38bdf8'],
+        ],
+        'circle-opacity': 0.22,
+        'circle-stroke-width': 1.5,
+        'circle-stroke-color': '#ffffff',
+        'circle-stroke-opacity': 0.65,
       },
     },
 
@@ -749,7 +862,9 @@ function buildProtomapsStyle(
       [SOURCE_ROUTES_FLEET]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTES_ACTIVE]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTES_ORIGINAL]: { type: 'geojson', data: EMPTY_FC },
+      [SOURCE_ROUTE_ENDPOINTS]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_AIRPORTS]: { type: 'geojson', data: EMPTY_FC },
+      [SOURCE_SELECTED_BEACON]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_FLIGHTS]: { type: 'geojson', data: EMPTY_FC },
     },
     layers: combinedLayers,
@@ -951,38 +1066,53 @@ export function MapCanvas({
     const map = mapRef.current;
     if (!map) return;
 
-    // 1. Flights points
+    // 1. Flights points + Selected Aircraft Pulsating Beacon
     const flightSrc = map.getSource(SOURCE_FLIGHTS) as maplibregl.GeoJSONSource | undefined;
+    const beaconSrc = map.getSource(SOURCE_SELECTED_BEACON) as maplibregl.GeoJSONSource | undefined;
     if (flightSrc) {
       const selId = selectedFlightIdRef.current;
-      const features: Feature<Point>[] = flightsRef.current.map((f) => ({
-        type: 'Feature',
-        properties: {
-          id: f.id,
-          callsign: f.callsign,
-          heading: f.headingDeg,
-          severity: f.severity,
-          phase: f.phase,
-          isSelected: f.id === selId,
-        },
-        geometry: {
-          type: 'Point',
-          coordinates: [f.lon, f.lat],
-        },
-      }));
+      const features: Feature<Point>[] = [];
+      const beaconFeatures: Feature<Point>[] = [];
+
+      for (const f of flightsRef.current) {
+        const isSel = f.id === selId;
+        const pt: Feature<Point> = {
+          type: 'Feature',
+          properties: {
+            id: f.id,
+            callsign: f.callsign,
+            heading: f.headingDeg,
+            severity: f.severity,
+            phase: f.phase,
+            isSelected: isSel,
+          },
+          geometry: {
+            type: 'Point',
+            coordinates: [f.lon, f.lat],
+          },
+        };
+        features.push(pt);
+        if (isSel) beaconFeatures.push(pt);
+      }
+
       flightSrc.setData({ type: 'FeatureCollection', features });
+      if (beaconSrc) {
+        beaconSrc.setData({ type: 'FeatureCollection', features: beaconFeatures });
+      }
     }
 
-    // 2. Routes (fleet arcs + selected active & original dashed routes)
+    // 2. Routes (fleet arcs + selected glowing O/D line + original dashed routes + DEP/ARR markers)
     const fleetRouteSrc = map.getSource(SOURCE_ROUTES_FLEET) as maplibregl.GeoJSONSource | undefined;
     const activeRouteSrc = map.getSource(SOURCE_ROUTES_ACTIVE) as maplibregl.GeoJSONSource | undefined;
     const origRouteSrc = map.getSource(SOURCE_ROUTES_ORIGINAL) as maplibregl.GeoJSONSource | undefined;
+    const endpointsSrc = map.getSource(SOURCE_ROUTE_ENDPOINTS) as maplibregl.GeoJSONSource | undefined;
 
     if (fleetRouteSrc && activeRouteSrc && origRouteSrc) {
       const selId = selectedFlightIdRef.current;
       const fleetLines: Feature<LineString>[] = [];
       const activeLines: Feature<LineString>[] = [];
       const originalLines: Feature<LineString>[] = [];
+      const endpointFeatures: Feature<Point>[] = [];
 
       for (const f of flightsRef.current) {
         const isSel = f.id === selId;
@@ -991,7 +1121,7 @@ export function MapCanvas({
           coords = buildGreatCircleArc(
             [f.origin.lon, f.origin.lat],
             [f.destination.lon, f.destination.lat],
-            26,
+            isSel ? 48 : 24,
           );
         }
         if (!coords && f.trail && f.trail.length >= 2) {
@@ -1015,6 +1145,33 @@ export function MapCanvas({
           else fleetLines.push(feat);
         }
 
+        if (isSel && f.origin && f.destination) {
+          endpointFeatures.push(
+            {
+              type: 'Feature',
+              properties: {
+                role: 'origin',
+                label: `DEP · ${f.origin.icao}`,
+              },
+              geometry: {
+                type: 'Point',
+                coordinates: [f.origin.lon, f.origin.lat],
+              },
+            },
+            {
+              type: 'Feature',
+              properties: {
+                role: 'destination',
+                label: `ARR · ${f.destination.icao}`,
+              },
+              geometry: {
+                type: 'Point',
+                coordinates: [f.destination.lon, f.destination.lat],
+              },
+            },
+          );
+        }
+
         if (isSel && f.originalRouteWaypoints && f.originalRouteWaypoints.length >= 2) {
           originalLines.push({
             type: 'Feature',
@@ -1030,6 +1187,9 @@ export function MapCanvas({
       fleetRouteSrc.setData({ type: 'FeatureCollection', features: fleetLines });
       activeRouteSrc.setData({ type: 'FeatureCollection', features: activeLines });
       origRouteSrc.setData({ type: 'FeatureCollection', features: originalLines });
+      if (endpointsSrc) {
+        endpointsSrc.setData({ type: 'FeatureCollection', features: endpointFeatures });
+      }
     }
 
     // 3. SIGMET / Convective Storm polygons
@@ -1311,6 +1471,59 @@ export function MapCanvas({
     showRadar,
     showAirports,
   ]);
+
+  // Continuous 60fps pulsating radar beacon animation around the selected aircraft
+  useEffect(() => {
+    if (!selectedFlightId) return;
+
+    let rafId: number | null = null;
+    const cycleMs = 1550;
+
+    const tick = (now: number) => {
+      const map = mapRef.current;
+      if (map) {
+        const progress = (now % cycleMs) / cycleMs;
+        const easeOut = 1 - Math.pow(1 - progress, 2);
+        const breathe = (Math.sin(progress * Math.PI * 2) + 1) / 2;
+
+        if (map.getLayer('aviation-selected-beacon-pulse')) {
+          map.setPaintProperty('aviation-selected-beacon-pulse', 'circle-radius', 10 + easeOut * 28);
+          map.setPaintProperty(
+            'aviation-selected-beacon-pulse',
+            'circle-opacity',
+            (1 - progress) * 0.4,
+          );
+          map.setPaintProperty(
+            'aviation-selected-beacon-pulse',
+            'circle-stroke-opacity',
+            (1 - progress) * 0.95,
+          );
+        }
+
+        if (map.getLayer('aviation-selected-beacon-halo')) {
+          map.setPaintProperty('aviation-selected-beacon-halo', 'circle-radius', 11.5 + breathe * 3.5);
+          map.setPaintProperty(
+            'aviation-selected-beacon-halo',
+            'circle-opacity',
+            0.18 + breathe * 0.14,
+          );
+          map.setPaintProperty(
+            'aviation-selected-beacon-halo',
+            'circle-stroke-opacity',
+            0.5 + breathe * 0.42,
+          );
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+    };
+  }, [selectedFlightId]);
 
   // Three-Stage 3D Globe Rotate -> Blue Sector Highlight -> Smooth 2D Tactical Map Choreography
   useEffect(() => {
