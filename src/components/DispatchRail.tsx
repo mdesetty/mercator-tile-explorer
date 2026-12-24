@@ -2,10 +2,13 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Grid3x3,
   Plane,
   Radio,
   ShieldAlert,
+  X,
 } from 'lucide-react';
+import type { TileCoord } from '../lib/mercator';
 import type { OpsMode, TrackableAsset } from '../types/dispatch';
 
 const CARRIER_PRESETS = ['UAL', 'DAL', 'AAL', 'SWA', 'BAW', 'JBU', 'DLH'];
@@ -15,9 +18,12 @@ interface DispatchRailProps {
   onToggleOpen: () => void;
   opsMode: OpsMode;
   flights: TrackableAsset[];
+  unfilteredCount: number;
   totalTracked: number;
   sigmetCount: number;
   selectedFlightId: string | null;
+  selectedTileFilter: TileCoord | null;
+  selectedTilePlaceName: string | null;
   selectedCarriers: string[];
   includeAllCarriers: boolean;
   alertsOnly: boolean;
@@ -25,6 +31,7 @@ interface DispatchRailProps {
   onToggleCarrier: (icao: string) => void;
   onSelectAllCarriers: () => void;
   onToggleAlertsOnly: () => void;
+  onClearTileFilter: () => void;
   onSelectFlight: (flight: TrackableAsset) => void;
   onSwitchToSimulator: () => void;
 }
@@ -34,9 +41,12 @@ export function DispatchRail({
   onToggleOpen,
   opsMode,
   flights,
+  unfilteredCount,
   totalTracked,
   sigmetCount,
   selectedFlightId,
+  selectedTileFilter,
+  selectedTilePlaceName,
   selectedCarriers,
   includeAllCarriers,
   alertsOnly,
@@ -44,11 +54,15 @@ export function DispatchRail({
   onToggleCarrier,
   onSelectAllCarriers,
   onToggleAlertsOnly,
+  onClearTileFilter,
   onSelectFlight,
   onSwitchToSimulator,
 }: DispatchRailProps) {
   const alertCount = flights.filter((f) => f.severity !== 'nominal').length;
   const criticalCount = flights.filter((f) => f.severity === 'critical').length;
+  const tileKey = selectedTileFilter
+    ? `${selectedTileFilter.z}/${selectedTileFilter.x}/${selectedTileFilter.y}`
+    : null;
 
   const visibleFlights = alertsOnly
     ? flights.filter((f) => f.severity !== 'nominal')
@@ -65,7 +79,9 @@ export function DispatchRail({
           title="Open Dispatch Queue & Alert Rail"
         >
           <ChevronRight size={15} />
-          <span>Queue ({flights.length})</span>
+          <span>
+            {tileKey ? `Cell ${tileKey} (${flights.length})` : `Queue (${flights.length})`}
+          </span>
           {alertCount > 0 && (
             <span className={`alert-count-pill ${criticalCount > 0 ? 'critical' : 'warning'}`}>
               {alertCount}
@@ -103,7 +119,7 @@ export function DispatchRail({
 
       <div className="rail-kpi-row">
         <div className="kpi-chip">
-          <span className="kpi-label">Desk</span>
+          <span className="kpi-label">{tileKey ? 'In Cell' : 'Desk'}</span>
           <strong className="kpi-value">{flights.length}</strong>
         </div>
         <div className={`kpi-chip ${criticalCount > 0 ? 'kpi-critical' : alertCount > 0 ? 'kpi-warning' : ''}`}>
@@ -115,6 +131,34 @@ export function DispatchRail({
           <strong className="kpi-value">{sigmetCount}</strong>
         </div>
       </div>
+
+      {tileKey && (
+        <div id="active-cell-filter-banner" className="cell-filter-banner" role="status">
+          <div className="cell-filter-meta">
+            <Grid3x3 size={13} className="cell-filter-icon" />
+            <div className="cell-filter-text">
+              <span className="cell-filter-title">
+                Cell <strong>{tileKey}</strong>
+                {selectedTilePlaceName ? ` · ${selectedTilePlaceName}` : ''}
+              </span>
+              <span className="cell-filter-sub">
+                Showing {flights.length} of {unfilteredCount} flights in cell
+              </span>
+            </div>
+          </div>
+          <button
+            id="clear-tile-filter-btn"
+            type="button"
+            className="cell-filter-clear"
+            onClick={onClearTileFilter}
+            title="Clear cell filter and show all flights"
+            aria-label="Clear cell filter"
+          >
+            <X size={13} />
+            <span>Clear</span>
+          </button>
+        </div>
+      )}
 
       <div className="rail-filters">
         <div className="carrier-chips" role="group" aria-label="Filter by airline ICAO prefix">
@@ -157,19 +201,30 @@ export function DispatchRail({
         {visibleFlights.length === 0 ? (
           <div className="rail-empty">
             <p>
-              {alertsOnly
-                ? 'No active dispatch alerts in current desk filter.'
-                : opsMode === 'live'
-                  ? `No airborne matches for selected carrier filter (${totalTracked} live worldwide).`
-                  : 'No matching flights in current filter.'}
+              {tileKey
+                ? `No matching flights currently inside cell ${tileKey}.`
+                : alertsOnly
+                  ? 'No active dispatch alerts in current desk filter.'
+                  : opsMode === 'live'
+                    ? `No airborne matches for selected carrier filter (${totalTracked} live worldwide).`
+                    : 'No matching flights in current filter.'}
             </p>
             <div className="rail-empty-actions">
+              {tileKey && (
+                <button
+                  type="button"
+                  className="action-btn primary"
+                  onClick={onClearTileFilter}
+                >
+                  Clear Cell Filter
+                </button>
+              )}
               {!includeAllCarriers && (
                 <button type="button" className="action-btn" onClick={onSelectAllCarriers}>
                   Show All Airborne
                 </button>
               )}
-              {opsMode === 'live' && (
+              {opsMode === 'live' && !tileKey && (
                 <button type="button" className="action-btn primary" onClick={onSwitchToSimulator}>
                   Try Simulator
                 </button>

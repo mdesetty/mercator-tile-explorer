@@ -23,7 +23,7 @@ import {
   type TilesetSummary,
 } from './lib/api';
 import { deadReckonLiveFlights, distanceNm } from './lib/geodesy';
-import { latLonToTile, type TileCoord } from './lib/mercator';
+import { latLonToTile, tileToCenter, type TileCoord } from './lib/mercator';
 import {
   applyDiversion,
   applySuggestedReroute,
@@ -115,8 +115,9 @@ export function App() {
     createSimulatorState('convective-storm'),
   );
 
-  // Selection, inspection & choreography state
+  // Selection, cell filter, inspection & choreography state
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
+  const [selectedTileFilter, setSelectedTileFilter] = useState<TileCoord | null>(null);
   const [selectedFlightId, setSelectedFlightId] = useState<string | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<GeocodeResult | null>(null);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
@@ -270,10 +271,23 @@ export function App() {
     return opsMode === 'simulator' ? simState.airports : liveWeather.airports;
   }, [opsMode, simState.airports, liveWeather.airports]);
 
+  // Filter flights strictly to the selected Web Mercator cell/tile when a cell is active
+  const visibleFlights = useMemo<TrackableAsset[]>(() => {
+    if (!selectedTileFilter) return activeFlights;
+    return activeFlights.filter((f) => {
+      const tile = latLonToTile(f.lat, f.lon, selectedTileFilter.z);
+      return tile.x === selectedTileFilter.x && tile.y === selectedTileFilter.y;
+    });
+  }, [activeFlights, selectedTileFilter]);
+
   const selectedFlight = useMemo(() => {
     if (!selectedFlightId) return null;
-    return activeFlights.find((f) => f.id === selectedFlightId) || null;
-  }, [activeFlights, selectedFlightId]);
+    return (
+      visibleFlights.find((f) => f.id === selectedFlightId) ||
+      activeFlights.find((f) => f.id === selectedFlightId) ||
+      null
+    );
+  }, [visibleFlights, activeFlights, selectedFlightId]);
 
   // On-demand origin/destination route enrichment when selecting any live flight
   const fetchedRouteCallsignsRef = useRef(new Set<string>());
@@ -322,9 +336,9 @@ export function App() {
     return () => controller.abort();
   }, [opsMode, selectedFlight]);
 
-  // Select a flight -> spin 3D globe, highlight Web Mercator sector in blue, transition smoothly to 2D!
+  // Select a flight -> stay smoothly in 2D if already in 2D; only transition from 3D when on globe or replaying
   const handleSelectFlight = useCallback(
-    (flight: TrackableAsset, animateFromWorld = true) => {
+    (flight: TrackableAsset, animateFromWorld = false) => {
       reverseAbortRef.current?.abort();
       setIsReverseGeocoding(false);
       setErrorMessage(null);
@@ -346,7 +360,7 @@ export function App() {
     [gridZoom],
   );
 
-  // Select a geocoded city or airport
+  // Select a geocoded city or airport -> highlights its cell and filters flights to that cell
   const handleSelectPlace = useCallback(
     (place: GeocodeResult) => {
       reverseAbortRef.current?.abort();
@@ -357,16 +371,17 @@ export function App() {
       setSelectedPlace(place);
 
       const tile = latLonToTile(place.lat, place.lon, gridZoom);
+      setSelectedTileFilter(tile);
       setSelection({
         id: nextSelectionIdRef.current++,
         lat: place.lat,
         lon: place.lon,
         label: place.name,
         tile,
-        animateFromWorld: true,
+        animateFromWorld: projectionMode === 'globe',
       });
     },
-    [gridZoom],
+    [gridZoom, projectionMode],
   );
 
   // Click an airport METAR dot on the map
@@ -388,7 +403,7 @@ export function App() {
     [handleSelectPlace],
   );
 
-  // Click any Web Mercator tile to highlight in blue & reverse-geocode
+  // Click any Web Mercator tile -> highlight in blue, filter flights to that cell, & reverse-geocode
   const handleMapClick = useCallback(async (lat: number, lon: number, tile: TileCoord) => {
     reverseAbortRef.current?.abort();
     const controller = new AbortController();
@@ -399,6 +414,7 @@ export function App() {
     setShowAlternatesDrawer(false);
     setIsReverseGeocoding(true);
     setSelectedPlace(null);
+    setSelectedTileFilter(tile);
 
     setSelection({
       id: nextSelectionIdRef.current++,
@@ -425,11 +441,28 @@ export function App() {
     }
   }, []);
 
+  const handleClearTileFilter = useCallback(() => {
+    setSelectedTileFilter(null);
+    setSelectedPlace(null);
+    if (!selectedFlightId) {
+      setSelection(null);
+    }
+  }, [selectedFlightId]);
+
+  const handleResetWorld = useCallback(() => {
+    setSelectedTileFilter(null);
+    setSelectedPlace(null);
+    setSelection(null);
+    setWorldResetNonce((n) => n + 1);
+  }, []);
+
   // Switch between Live ADS-B and Scenario Simulator
   const handleOpsModeChange = useCallback(
     (nextMode: OpsMode, nextScenario?: SimulatorScenarioId) => {
       setOpsMode(nextMode);
       setSelectedFlightId(null);
+      setSelectedTileFilter(null);
+      setSelectedPlace(null);
       setShowAlternatesDrawer(false);
       setErrorMessage(null);
       if (nextMode === 'simulator') {
@@ -451,6 +484,8 @@ export function App() {
     setSimState(createSimulatorState(nextScenario));
     setSimPlaying(true);
     setSelectedFlightId(null);
+    setSelectedTileFilter(null);
+    setSelectedPlace(null);
     setShowAlternatesDrawer(false);
     setWorldResetNonce((n) => n + 1);
   }, []);
@@ -464,12 +499,12 @@ export function App() {
       switch (intent.type) {
         case 'focus-flight':
           flashCommandFeedback(intent.summary);
-          handleSelectFlight(intent.flight, true);
+          handleSelectFlight(intent.flight, false);
           return;
 
         case 'return-globe':
           flashCommandFeedback(intent.summary);
-          setWorldResetNonce((n) => n + 1);
+          handleResetWorld();
           return;
 
         case 'switch-mode':
@@ -543,6 +578,7 @@ export function App() {
       activeFlights,
       flashCommandFeedback,
       handleOpsModeChange,
+      handleResetWorld,
       handleSelectFlight,
       handleSelectPlace,
       opsMode,
@@ -564,6 +600,11 @@ export function App() {
 
   const handleGridZoomChange = useCallback((nextZ: number) => {
     setGridZoom(nextZ);
+    setSelectedTileFilter((prev) => {
+      if (!prev) return null;
+      const center = tileToCenter(prev);
+      return latLonToTile(center.lat, center.lon, nextZ);
+    });
     setSelection((prev) => {
       if (!prev) return null;
       const updatedTile = latLonToTile(prev.lat, prev.lon, nextZ);
@@ -614,8 +655,10 @@ export function App() {
         showRadar={showRadar}
         showAirports={showAirports}
         hasRadarData={Boolean(liveWeather.radar)}
-        flights={activeFlights}
+        flights={visibleFlights}
+        sectorFlights={activeFlights}
         selectedFlightId={selectedFlightId}
+        selectedTileFilter={selectedTileFilter}
         sigmets={activeSigmets}
         airports={activeAirports}
         selection={selection}
@@ -623,7 +666,7 @@ export function App() {
         worldResetNonce={worldResetNonce}
         fitTileNonce={fitTileNonce}
         onMapClick={handleMapClick}
-        onSelectFlight={(f) => handleSelectFlight(f, true)}
+        onSelectFlight={(f) => handleSelectFlight(f, false)}
         onSelectAirport={handleSelectAirport}
         onHoverChange={setHoverInfo}
         onPhaseChange={handlePhaseChange}
@@ -650,7 +693,7 @@ export function App() {
         onResetScenario={() => handleScenarioChange(scenarioId)}
         onSubmitCommand={(cmd) => void handleSubmitCommand(cmd)}
         onSelectPlace={handleSelectPlace}
-        onSelectFlight={(f) => handleSelectFlight(f, true)}
+        onSelectFlight={(f) => handleSelectFlight(f, false)}
         onSearchError={setErrorMessage}
       />
 
@@ -658,10 +701,13 @@ export function App() {
         isOpen={railOpen}
         onToggleOpen={() => setRailOpen((o) => !o)}
         opsMode={opsMode}
-        flights={activeFlights}
+        flights={visibleFlights}
+        unfilteredCount={activeFlights.length}
         totalTracked={opsMode === 'live' ? liveTotalTracked : simState.flights.length}
         sigmetCount={activeSigmets.length}
         selectedFlightId={selectedFlightId}
+        selectedTileFilter={selectedTileFilter}
+        selectedTilePlaceName={selectedPlace?.name ?? null}
         selectedCarriers={selectedCarriers}
         includeAllCarriers={includeAllCarriers}
         alertsOnly={alertsOnly}
@@ -669,7 +715,8 @@ export function App() {
         onToggleCarrier={handleToggleCarrier}
         onSelectAllCarriers={() => setIncludeAllCarriers(true)}
         onToggleAlertsOnly={() => setAlertsOnly((a) => !a)}
-        onSelectFlight={(f) => handleSelectFlight(f, true)}
+        onClearTileFilter={handleClearTileFilter}
+        onSelectFlight={(f) => handleSelectFlight(f, false)}
         onSwitchToSimulator={() => handleOpsModeChange('simulator', 'convective-storm')}
       />
 
@@ -695,7 +742,7 @@ export function App() {
         tilesDir={tilesDir}
         onTilesetChange={setActiveTilesetId}
         projectionMode={projectionMode}
-        onResetWorld={() => setWorldResetNonce((n) => n + 1)}
+        onResetWorld={handleResetWorld}
       />
 
       {selectedFlight ? (
@@ -711,7 +758,7 @@ export function App() {
             setShowAlternatesDrawer(false);
           }}
           onReplayAnimation={handleReplayAnimation}
-          onResetGlobe={() => setWorldResetNonce((n) => n + 1)}
+          onResetGlobe={handleResetWorld}
           onSuggestReroute={(id) => {
             setSimState((prev) => applySuggestedReroute(prev, id));
             flashCommandFeedback('Weather detour reroute plotted around convective cell');
@@ -723,12 +770,12 @@ export function App() {
         />
       ) : showTileCard ? (
         <TileInspector
-          tile={selection?.tile ?? null}
+          tile={selectedTileFilter ?? selection?.tile ?? null}
           place={selectedPlace}
           isReverseGeocoding={isReverseGeocoding}
           onReplayAnimation={handleReplayAnimation}
           onFitTile={() => setFitTileNonce((n) => n + 1)}
-          onResetWorld={() => setWorldResetNonce((n) => n + 1)}
+          onResetWorld={handleResetWorld}
         />
       ) : null}
 

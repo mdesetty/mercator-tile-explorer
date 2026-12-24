@@ -63,7 +63,9 @@ interface MapCanvasProps {
   showAirports: boolean;
   hasRadarData: boolean;
   flights: TrackableAsset[];
+  sectorFlights: TrackableAsset[];
   selectedFlightId: string | null;
+  selectedTileFilter: TileCoord | null;
   sigmets: SigmetHazard[];
   airports: AirportStation[];
   selection: SelectionTarget | null;
@@ -91,7 +93,6 @@ const SOURCE_SELECTED = 'mercator-selected-src';
 const SOURCE_SELECTED_LABEL = 'mercator-selected-label-src';
 const SOURCE_SIGMETS = 'aviation-sigmets-src';
 const SOURCE_SIGMET_LABELS = 'aviation-sigmet-labels-src';
-const SOURCE_ROUTES_FLEET = 'aviation-routes-fleet-src';
 const SOURCE_ROUTES_ACTIVE = 'aviation-routes-active-src';
 const SOURCE_ROUTES_ORIGINAL = 'aviation-routes-original-src';
 const SOURCE_ROUTE_ENDPOINTS = 'aviation-route-endpoints-src';
@@ -526,27 +527,7 @@ function buildProtomapsStyle(
       },
     },
 
-    // Flight Route Arcs (fleet arcs, superseded dashed routes, active focused route)
-    {
-      id: 'aviation-routes-fleet',
-      type: 'line',
-      source: SOURCE_ROUTES_FLEET,
-      paint: {
-        'line-color': [
-          'match',
-          ['get', 'severity'],
-          'critical',
-          '#f43f5e',
-          'warning',
-          '#f59e0b',
-          'advisory',
-          '#eab308',
-          isDark ? '#38bdf8' : '#0284c7',
-        ],
-        'line-width': 1.25,
-        'line-opacity': isDark ? 0.34 : 0.32,
-      },
-    },
+    // Selected Flight Route Arc (glowing O/D connecting line + superseded dashed original route)
     {
       id: 'aviation-routes-original',
       type: 'line',
@@ -859,7 +840,6 @@ function buildProtomapsStyle(
       [SOURCE_SELECTED_LABEL]: { type: 'geojson', data: initialSelectedLabel },
       [SOURCE_SIGMETS]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_SIGMET_LABELS]: { type: 'geojson', data: EMPTY_FC },
-      [SOURCE_ROUTES_FLEET]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTES_ACTIVE]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTES_ORIGINAL]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTE_ENDPOINTS]: { type: 'geojson', data: EMPTY_FC },
@@ -893,7 +873,9 @@ export function MapCanvas({
   showRadar,
   showAirports,
   flights,
+  sectorFlights,
   selectedFlightId,
+  selectedTileFilter,
   sigmets,
   airports,
   selection,
@@ -923,7 +905,9 @@ export function MapCanvas({
   const showRadarRef = useRef(showRadar);
   const showAirportsRef = useRef(showAirports);
   const flightsRef = useRef(flights);
+  const sectorFlightsRef = useRef(sectorFlights);
   const selectedFlightIdRef = useRef(selectedFlightId);
+  const selectedTileFilterRef = useRef(selectedTileFilter);
   const sigmetsRef = useRef(sigmets);
   const airportsRef = useRef(airports);
   const selectionRef = useRef(selection);
@@ -941,7 +925,9 @@ export function MapCanvas({
   showRadarRef.current = showRadar;
   showAirportsRef.current = showAirports;
   flightsRef.current = flights;
+  sectorFlightsRef.current = sectorFlights;
   selectedFlightIdRef.current = selectedFlightId;
+  selectedTileFilterRef.current = selectedTileFilter;
   sigmetsRef.current = sigmets;
   airportsRef.current = airports;
   selectionRef.current = selection;
@@ -1024,7 +1010,7 @@ export function MapCanvas({
     const activeSigmets = showSigmetsRef.current ? sigmetsRef.current : [];
     const { heat, countsByKey } = buildSectorHeatGeoJson(
       gridZoomRef.current,
-      flightsRef.current,
+      sectorFlightsRef.current,
       activeSigmets,
     );
     heatSrc.setData(heat);
@@ -1069,13 +1055,16 @@ export function MapCanvas({
     // 1. Flights points + Selected Aircraft Pulsating Beacon
     const flightSrc = map.getSource(SOURCE_FLIGHTS) as maplibregl.GeoJSONSource | undefined;
     const beaconSrc = map.getSource(SOURCE_SELECTED_BEACON) as maplibregl.GeoJSONSource | undefined;
+    const selId = selectedFlightIdRef.current;
+    let selectedFlightAsset: TrackableAsset | undefined;
+
     if (flightSrc) {
-      const selId = selectedFlightIdRef.current;
       const features: Feature<Point>[] = [];
       const beaconFeatures: Feature<Point>[] = [];
 
       for (const f of flightsRef.current) {
         const isSel = f.id === selId;
+        if (isSel) selectedFlightAsset = f;
         const pt: Feature<Point> = {
           type: 'Feature',
           properties: {
@@ -1101,27 +1090,24 @@ export function MapCanvas({
       }
     }
 
-    // 2. Routes (fleet arcs + selected glowing O/D line + original dashed routes + DEP/ARR markers)
-    const fleetRouteSrc = map.getSource(SOURCE_ROUTES_FLEET) as maplibregl.GeoJSONSource | undefined;
+    // 2. Route line + DEP/ARR endpoint markers ONLY for the selected flight (zero fleet clutter)
     const activeRouteSrc = map.getSource(SOURCE_ROUTES_ACTIVE) as maplibregl.GeoJSONSource | undefined;
     const origRouteSrc = map.getSource(SOURCE_ROUTES_ORIGINAL) as maplibregl.GeoJSONSource | undefined;
     const endpointsSrc = map.getSource(SOURCE_ROUTE_ENDPOINTS) as maplibregl.GeoJSONSource | undefined;
 
-    if (fleetRouteSrc && activeRouteSrc && origRouteSrc) {
-      const selId = selectedFlightIdRef.current;
-      const fleetLines: Feature<LineString>[] = [];
+    if (activeRouteSrc && origRouteSrc) {
       const activeLines: Feature<LineString>[] = [];
       const originalLines: Feature<LineString>[] = [];
       const endpointFeatures: Feature<Point>[] = [];
 
-      for (const f of flightsRef.current) {
-        const isSel = f.id === selId;
+      if (selectedFlightAsset) {
+        const f = selectedFlightAsset;
         let coords: [number, number][] | undefined = f.routeWaypoints;
         if (!coords && f.origin && f.destination) {
           coords = buildGreatCircleArc(
             [f.origin.lon, f.origin.lat],
             [f.destination.lon, f.destination.lat],
-            isSel ? 48 : 24,
+            48,
           );
         }
         if (!coords && f.trail && f.trail.length >= 2) {
@@ -1129,7 +1115,7 @@ export function MapCanvas({
         }
 
         if (coords && coords.length >= 2) {
-          const feat: Feature<LineString> = {
+          activeLines.push({
             type: 'Feature',
             properties: {
               id: f.id,
@@ -1140,12 +1126,10 @@ export function MapCanvas({
               type: 'LineString',
               coordinates: coords,
             },
-          };
-          if (isSel) activeLines.push(feat);
-          else fleetLines.push(feat);
+          });
         }
 
-        if (isSel && f.origin && f.destination) {
+        if (f.origin && f.destination) {
           endpointFeatures.push(
             {
               type: 'Feature',
@@ -1172,7 +1156,7 @@ export function MapCanvas({
           );
         }
 
-        if (isSel && f.originalRouteWaypoints && f.originalRouteWaypoints.length >= 2) {
+        if (f.originalRouteWaypoints && f.originalRouteWaypoints.length >= 2) {
           originalLines.push({
             type: 'Feature',
             properties: { id: f.id },
@@ -1184,7 +1168,6 @@ export function MapCanvas({
         }
       }
 
-      fleetRouteSrc.setData({ type: 'FeatureCollection', features: fleetLines });
       activeRouteSrc.setData({ type: 'FeatureCollection', features: activeLines });
       origRouteSrc.setData({ type: 'FeatureCollection', features: originalLines });
       if (endpointsSrc) {
@@ -1309,7 +1292,7 @@ export function MapCanvas({
         showGridRef.current,
         showTileLabelsRef.current,
         showRadarRef.current,
-        selectionRef.current?.tile ?? null,
+        selectedTileFilterRef.current,
         forcedMercatorRef.current,
       ),
       center: [-68, 36],
@@ -1326,9 +1309,7 @@ export function MapCanvas({
       registerAircraftIcon(map);
       refreshAviationLayers();
       refreshGridAndSectorHeat();
-      if (selectionRef.current) {
-        applySelectionHighlight(selectionRef.current.tile);
-      }
+      applySelectionHighlight(selectedTileFilterRef.current);
       reportProjectionForZoom(map.getZoom());
     };
 
@@ -1444,7 +1425,7 @@ export function MapCanvas({
         showGridRef.current,
         showTileLabelsRef.current,
         showRadarRef.current,
-        selectionRef.current?.tile ?? null,
+        selectedTileFilterRef.current,
         forcedMercatorRef.current,
       ),
     );
@@ -1461,6 +1442,7 @@ export function MapCanvas({
     }
   }, [
     flights,
+    sectorFlights,
     selectedFlightId,
     sigmets,
     airports,
@@ -1471,6 +1453,14 @@ export function MapCanvas({
     showRadar,
     showAirports,
   ]);
+
+  // Keep blue Web Mercator tile highlight strictly synced to the active cell/tile filter
+  useEffect(() => {
+    applySelectionHighlight(selectedTileFilter);
+    if (!selectedTileFilter) {
+      clearMarker();
+    }
+  }, [selectedTileFilter]);
 
   // Continuous 60fps pulsating radar beacon animation around the selected aircraft
   useEffect(() => {
@@ -1728,20 +1718,38 @@ export function MapCanvas({
         await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1750);
         if (animationRunIdRef.current !== runId) return;
 
+        // Restore persistent cell filter highlight (if any) once flight replay finishes
+        if (isFlight) {
+          applySelectionHighlight(selectedTileFilterRef.current);
+        }
         onPhaseChangeRef.current('focused', `Focused on ${label}`);
       } else {
-        applySelectionHighlight(tile);
-        if (!isFlight) setMarker(lat, lon, label);
-        else clearMarker();
-        runPulseAnimation(650);
+        const isCompactViewport = window.innerWidth < 860;
+        const fitPadding = isCompactViewport
+          ? { top: 120, right: 32, bottom: 240, left: 32 }
+          : { top: 120, right: 250, bottom: 180, left: 350 };
 
-        if (map.getZoom() < GLOBE_TO_2D_END_ZOOM) {
+        if (!isFlight) {
+          applySelectionHighlight(tile);
+          setMarker(lat, lon, label);
+          runPulseAnimation(550);
+        } else {
+          applySelectionHighlight(selectedTileFilterRef.current);
+          clearMarker();
+        }
+
+        const isOnGlobe = map.getZoom() < GLOBE_TO_2D_END_ZOOM && !forcedMercatorRef.current;
+
+        if (isOnGlobe) {
+          // Only transition 3D -> 2D when the map is currently in 3D globe view
           onPhaseChangeRef.current(
             'rotating-globe',
             `Rotating globe to ${label} & transitioning to 2D map…`,
           );
           map.easeTo({
-            center: [tileCenter.lon, Math.max(-62, Math.min(62, tileCenter.lat))],
+            center: isFlight
+              ? [lon, Math.max(-62, Math.min(62, lat))]
+              : [tileCenter.lon, Math.max(-62, Math.min(62, tileCenter.lat))],
             zoom: GLOBE_FOCUS_ZOOM,
             padding: { top: 0, right: 0, bottom: 0, left: 0 },
             duration: 600,
@@ -1751,8 +1759,29 @@ export function MapCanvas({
           if (animationRunIdRef.current !== runId) return;
 
           onPhaseChangeRef.current('zooming', `Transitioning to 2D map (${label})…`);
-          await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1450);
+          await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1350);
           if (animationRunIdRef.current !== runId) return;
+        } else if (isFlight) {
+          // Already in 2D: smoothly pan directly to the selected flight without bouncing to 3D
+          map.easeTo({
+            center: [lon, lat],
+            zoom: Math.max(map.getZoom(), 4.8),
+            pitch: 0,
+            bearing: 0,
+            padding: fitPadding,
+            duration: 600,
+            essential: true,
+          });
+          await waitForMoveEnd(660);
+          if (animationRunIdRef.current !== runId) return;
+        } else {
+          // Already in 2D and a cell/place was selected: pan smoothly in 2D if outside current view
+          const cur = map.getCenter();
+          const distDeg = Math.hypot(cur.lng - tileCenter.lon, cur.lat - tileCenter.lat);
+          if (distDeg > 10) {
+            await zoomIntoTileAs2D(tile, lat, lon, label, false, 780);
+            if (animationRunIdRef.current !== runId) return;
+          }
         }
 
         onPhaseChangeRef.current('focused', `Focused on ${label}`);
