@@ -1,0 +1,293 @@
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cors from 'cors';
+import express from 'express';
+import { forwardGeocode, reverseGeocode } from './geocoder.js';
+import { LocalProtomapsService } from './pmtilesService.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const TILES_DIR = process.env.TILES_DIR || path.join(ROOT_DIR, 'tiles');
+const ASSETS_DIR = path.join(ROOT_DIR, 'assets', 'basemaps');
+const MAPLIBRE_WORKER_PATH = path.join(
+  ROOT_DIR,
+  'node_modules',
+  'maplibre-gl',
+  'dist',
+  'maplibre-gl-worker.mjs',
+);
+const DIST_DIR = path.join(ROOT_DIR, 'dist');
+const IS_PROD = process.env.NODE_ENV === 'production';
+const PORT = Number(process.env.PORT || 5173);
+
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+let mvtCount = 0;
+
+// Lightweight request logging for API & tile endpoints
+app.use((req, res, next) => {
+  if (
+    req.path.startsWith('/api/') ||
+    req.path.startsWith('/tiles/') ||
+    req.path.startsWith('/basemap-assets/')
+  ) {
+    res.on('finish', () => {
+      const isMvt = req.path.endsWith('.mvt');
+      if (isMvt) mvtCount += 1;
+      if (
+        res.statusCode >= 400 ||
+        req.path.startsWith('/api/') ||
+        req.path.endsWith('tilejson.json') ||
+        req.path.endsWith('maplibre-gl-worker.mjs') ||
+        (isMvt && mvtCount <= 5)
+      ) {
+        console.log(
+          `[protomaps-service] ${req.method} ${req.originalUrl} -> ${res.statusCode} (host=${req.get('host')})`,
+        );
+      }
+    });
+  }
+  next();
+});
+
+const protomaps = new LocalProtomapsService(TILES_DIR);
+
+function getPublicBaseUrl(req: express.Request): string {
+  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+  const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+app.get('/favicon.ico', (_req, res) => {
+  res.status(204).end();
+});
+
+// Serve MapLibre GL JS v6 Web Worker cleanly at a stable same-origin URL
+app.get('/basemap-assets/maplibre-gl-worker.mjs', (_req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(MAPLIBRE_WORKER_PATH);
+});
+
+// Health check
+app.get('/api/health', async (_req, res) => {
+  const tilesets = await protomaps.listTilesets();
+  res.json({
+    ok: true,
+    service: 'local-protomaps-service',
+    tilesDir: protomaps.getTilesDir(),
+    tilesetsCount: tilesets.length,
+  });
+});
+
+// List available local .pmtiles archives
+app.get('/api/tilesets', async (_req, res) => {
+  try {
+    const tilesets = await protomaps.listTilesets();
+    res.json({
+      tilesDir: protomaps.getTilesDir(),
+      tilesets,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// TileJSON 3.0 endpoint for MapLibre vector source
+app.get('/tiles/:id/tilejson.json', async (req, res) => {
+  try {
+    const id = req.params.id;
+    const baseTilesUrl = `${getPublicBaseUrl(req)}/tiles/${encodeURIComponent(id)}`;
+    const tileJson = await protomaps.getTileJson(id, baseTilesUrl);
+    if (!tileJson) {
+      res.status(404).json({ error: `Tileset "${id}" not found in ${TILES_DIR}` });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(tileJson);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Individual vector/raster tile endpoint served directly from local .pmtiles
+app.get('/tiles/:id/:z/:x/:y.:ext', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const z = Number.parseInt(req.params.z, 10);
+    const x = Number.parseInt(req.params.x, 10);
+    const y = Number.parseInt(req.params.y, 10);
+
+    if ([z, x, y].some((n) => Number.isNaN(n) || n < 0)) {
+      res.status(400).json({ error: 'Invalid z/x/y tile coordinates' });
+      return;
+    }
+
+    const tile = await protomaps.getTile(id, z, x, y);
+    if (!tile) {
+      res.status(204).end();
+      return;
+    }
+
+    res.setHeader('Content-Type', tile.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(tile.data);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Raw PMTiles endpoint with HTTP Range support for direct pmtiles:// clients
+app.get('/tiles/:id.pmtiles', async (req, res) => {
+  try {
+    const archive = await protomaps.getArchive(req.params.id);
+    if (!archive) {
+      res.status(404).json({ error: 'PMTiles archive not found' });
+      return;
+    }
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.sendFile(archive.filePath);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Local Protomaps sprites endpoint
+app.get('/basemap-assets/sprites/v4/:file', async (req, res) => {
+  const fileName = path.basename(req.params.file);
+  const localPath = path.join(ASSETS_DIR, 'sprites', 'v4', fileName);
+
+  try {
+    await fs.access(localPath);
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.sendFile(localPath);
+  } catch {
+    res.status(404).json({ error: 'Sprite asset not found' });
+  }
+});
+
+// Local Protomaps glyph PBF endpoint (serves from disk, caches additional Unicode ranges on demand)
+app.get('/basemap-assets/fonts/:fontstack/:range.pbf', async (req, res) => {
+  const fontstack = path.basename(req.params.fontstack);
+  const range = path.basename(req.params.range);
+  if (!/^[a-zA-Z0-9 _-]+$/.test(fontstack) || !/^\d+-\d+$/.test(range)) {
+    res.status(400).end();
+    return;
+  }
+
+  const localDir = path.join(ASSETS_DIR, 'fonts', fontstack);
+  const localFile = path.join(localDir, `${range}.pbf`);
+
+  try {
+    await fs.access(localFile);
+    res.setHeader('Content-Type', 'application/x-protobuf');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.sendFile(localFile);
+    return;
+  } catch {
+    // Attempt on-demand fetch and disk cache for non-Latin glyph ranges
+  }
+
+  try {
+    const upstreamUrl = `https://protomaps.github.io/basemaps-assets/fonts/${encodeURIComponent(fontstack)}/${range}.pbf`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const upstream = await fetch(upstreamUrl, { signal: controller.signal });
+    clearTimeout(timer);
+
+    if (upstream.ok) {
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      await fs.mkdir(localDir, { recursive: true });
+      await fs.writeFile(localFile, buf);
+      res.setHeader('Content-Type', 'application/x-protobuf');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.send(buf);
+      return;
+    }
+  } catch {
+    // Offline fallback: return 404 gracefully so MapLibre skips missing glyphs
+  }
+
+  res.status(404).end();
+});
+
+// Forward geocoding: place name / city / coordinates -> location(s)
+app.get('/api/geocode', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q : '';
+  const limitRaw = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 6;
+  const limit = Number.isNaN(limitRaw) ? 6 : Math.min(Math.max(limitRaw, 1), 10);
+
+  if (!q.trim()) {
+    res.json({ query: q, results: [] });
+    return;
+  }
+
+  try {
+    const results = await forwardGeocode(q, limit);
+    res.json({ query: q, results });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// Reverse geocoding: lat/lon -> human-readable location
+app.get('/api/reverse', async (req, res) => {
+  const lat = Number.parseFloat(String(req.query.lat ?? ''));
+  const lon = Number.parseFloat(String(req.query.lon ?? ''));
+
+  if (Number.isNaN(lat) || Number.isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    res.status(400).json({ error: 'Valid lat and lon query parameters are required' });
+    return;
+  }
+
+  try {
+    const result = await reverseGeocode(lat, lon);
+    res.json({ result });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+async function start(): Promise<void> {
+  const httpServer = http.createServer(app);
+
+  if (IS_PROD) {
+    app.use(express.static(DIST_DIR));
+    app.get('/{*splat}', (_req, res) => {
+      res.sendFile(path.join(DIST_DIR, 'index.html'));
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      root: ROOT_DIR,
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: {
+          server: httpServer,
+        },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  const tilesets = await protomaps.listTilesets();
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`[app] Mercator Tile Explorer + Local Protomaps running on http://localhost:${PORT}`);
+    console.log(`[protomaps-service] Tiles directory: ${TILES_DIR}`);
+    console.log(
+      `[protomaps-service] Loaded ${tilesets.length} local archive(s): ${tilesets.map((t) => `${t.id} (z${t.minZoom}-z${t.maxZoom}, ${(t.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`).join(', ') || 'none'}`,
+    );
+  });
+}
+
+start().catch((err) => {
+  console.error('[app] Failed to start:', err);
+  process.exit(1);
+});
