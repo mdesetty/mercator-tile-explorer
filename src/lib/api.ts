@@ -278,11 +278,19 @@ export interface FlightRouteLookupResponse {
 
 export async function fetchFlightRoute(
   callsign: string,
+  pos?: { lat: number; lon: number; headingDeg: number },
   signal?: AbortSignal,
 ): Promise<FlightRouteLookupResponse | null> {
   try {
+    const params = new URLSearchParams();
+    if (pos) {
+      params.set('lat', pos.lat.toFixed(4));
+      params.set('lon', pos.lon.toFixed(4));
+      params.set('hdg', String(Math.round(pos.headingDeg)));
+    }
+    const qs = params.toString();
     const res = await fetch(
-      `/api/aviation/route/${encodeURIComponent(callsign.trim().toUpperCase())}`,
+      `/api/aviation/route/${encodeURIComponent(callsign.trim().toUpperCase())}${qs ? `?${qs}` : ''}`,
       { signal },
     );
     if (!res.ok) return null;

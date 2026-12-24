@@ -94,6 +94,7 @@ const SOURCE_SELECTED_LABEL = 'mercator-selected-label-src';
 const SOURCE_SIGMETS = 'aviation-sigmets-src';
 const SOURCE_SIGMET_LABELS = 'aviation-sigmet-labels-src';
 const SOURCE_ROUTES_ACTIVE = 'aviation-routes-active-src';
+const SOURCE_ROUTES_REMAINING = 'aviation-routes-remaining-src';
 const SOURCE_ROUTES_ORIGINAL = 'aviation-routes-original-src';
 const SOURCE_ROUTE_ENDPOINTS = 'aviation-route-endpoints-src';
 const SOURCE_AIRPORTS = 'aviation-airports-src';
@@ -576,6 +577,44 @@ function buildProtomapsStyle(
         'line-opacity': 0.96,
       },
     },
+    {
+      id: 'aviation-routes-remaining-glow',
+      type: 'line',
+      source: SOURCE_ROUTES_REMAINING,
+      paint: {
+        'line-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#10b981',
+          'diverting',
+          '#10b981',
+          ['match', ['get', 'severity'], 'critical', '#f43f5e', 'warning', '#f59e0b', '#38bdf8'],
+        ],
+        'line-width': 7,
+        'line-opacity': 0.24,
+        'line-blur': 4,
+      },
+    },
+    {
+      id: 'aviation-routes-remaining',
+      type: 'line',
+      source: SOURCE_ROUTES_REMAINING,
+      paint: {
+        'line-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#6ee7b7',
+          'diverting',
+          '#6ee7b7',
+          ['match', ['get', 'severity'], 'critical', '#fda4af', 'warning', '#fcd34d', '#7dd3fc'],
+        ],
+        'line-width': 2.6,
+        'line-opacity': 0.9,
+        'line-dasharray': [5, 3.5],
+      },
+    },
 
     // Airport METAR Stations
     {
@@ -841,6 +880,7 @@ function buildProtomapsStyle(
       [SOURCE_SIGMETS]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_SIGMET_LABELS]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTES_ACTIVE]: { type: 'geojson', data: EMPTY_FC },
+      [SOURCE_ROUTES_REMAINING]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTES_ORIGINAL]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_ROUTE_ENDPOINTS]: { type: 'geojson', data: EMPTY_FC },
       [SOURCE_AIRPORTS]: { type: 'geojson', data: EMPTY_FC },
@@ -1092,40 +1132,68 @@ export function MapCanvas({
 
     // 2. Route line + DEP/ARR endpoint markers ONLY for the selected flight (zero fleet clutter)
     const activeRouteSrc = map.getSource(SOURCE_ROUTES_ACTIVE) as maplibregl.GeoJSONSource | undefined;
+    const remainingRouteSrc = map.getSource(SOURCE_ROUTES_REMAINING) as
+      | maplibregl.GeoJSONSource
+      | undefined;
     const origRouteSrc = map.getSource(SOURCE_ROUTES_ORIGINAL) as maplibregl.GeoJSONSource | undefined;
     const endpointsSrc = map.getSource(SOURCE_ROUTE_ENDPOINTS) as maplibregl.GeoJSONSource | undefined;
 
     if (activeRouteSrc && origRouteSrc) {
       const activeLines: Feature<LineString>[] = [];
+      const remainingLines: Feature<LineString>[] = [];
       const originalLines: Feature<LineString>[] = [];
       const endpointFeatures: Feature<Point>[] = [];
 
       if (selectedFlightAsset) {
         const f = selectedFlightAsset;
-        let coords: [number, number][] | undefined = f.routeWaypoints;
-        if (!coords && f.origin && f.destination) {
-          coords = buildGreatCircleArc(
-            [f.origin.lon, f.origin.lat],
-            [f.destination.lon, f.destination.lat],
-            48,
-          );
-        }
-        if (!coords && f.trail && f.trail.length >= 2) {
-          coords = f.trail;
-        }
+        const routeProps = {
+          id: f.id,
+          severity: f.severity,
+          phase: f.phase,
+        };
 
-        if (coords && coords.length >= 2) {
+        if (f.routeWaypoints && f.routeWaypoints.length >= 2) {
+          // Simulator flights follow exact planned/rerouted waypoints directly
           activeLines.push({
             type: 'Feature',
-            properties: {
-              id: f.id,
-              severity: f.severity,
-              phase: f.phase,
-            },
+            properties: routeProps,
             geometry: {
               type: 'LineString',
-              coordinates: coords,
+              coordinates: f.routeWaypoints,
             },
+          });
+        } else if (f.origin && f.destination) {
+          // Live ADS-B flights: anchor both legs directly through the aircraft's live position
+          // Solid arc (DEP -> aircraft) + dashed arc (aircraft -> ARR)
+          const flownArc = buildGreatCircleArc(
+            [f.origin.lon, f.origin.lat],
+            [f.lon, f.lat],
+            28,
+          );
+          const remainingArc = buildGreatCircleArc(
+            [f.lon, f.lat],
+            [f.destination.lon, f.destination.lat],
+            28,
+          );
+          if (flownArc.length >= 2) {
+            activeLines.push({
+              type: 'Feature',
+              properties: routeProps,
+              geometry: { type: 'LineString', coordinates: flownArc },
+            });
+          }
+          if (remainingArc.length >= 2) {
+            remainingLines.push({
+              type: 'Feature',
+              properties: routeProps,
+              geometry: { type: 'LineString', coordinates: remainingArc },
+            });
+          }
+        } else if (f.trail && f.trail.length >= 2) {
+          activeLines.push({
+            type: 'Feature',
+            properties: routeProps,
+            geometry: { type: 'LineString', coordinates: f.trail },
           });
         }
 
@@ -1169,6 +1237,9 @@ export function MapCanvas({
       }
 
       activeRouteSrc.setData({ type: 'FeatureCollection', features: activeLines });
+      if (remainingRouteSrc) {
+        remainingRouteSrc.setData({ type: 'FeatureCollection', features: remainingLines });
+      }
       origRouteSrc.setData({ type: 'FeatureCollection', features: originalLines });
       if (endpointsSrc) {
         endpointsSrc.setData({ type: 'FeatureCollection', features: endpointFeatures });

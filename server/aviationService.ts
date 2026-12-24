@@ -102,6 +102,66 @@ function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): nu
   return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function bearingDeg(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = Math.PI / 180;
+  const phi1 = lat1 * toRad;
+  const phi2 = lat2 * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const y = Math.sin(dLon) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+function angleDiffDeg(a: number, b: number): number {
+  return Math.abs(((a - b + 540) % 360) - 180);
+}
+
+/**
+ * Validates that a static crowdsourced callsign route (adsbdb / hexdb) is geospatially
+ * consistent with the aircraft's live ADS-B position and heading.
+ * - Rejects stale/reused callsign schedules where the aircraft is far outside the O/D corridor.
+ * - Automatically swaps origin/destination when the aircraft is flying the opposite return leg
+ *   along the same corridor under the same flight number.
+ */
+export function validateAndOrientRoute(
+  lat: number,
+  lon: number,
+  headingDeg: number,
+  origin: AirportRef,
+  destination: AirportRef,
+): { origin: AirportRef; destination: AirportRef } | null {
+  const legNm = haversineNm(origin.lat, origin.lon, destination.lat, destination.lon);
+  if (legNm < 25) return null;
+
+  const dOrig = haversineNm(lat, lon, origin.lat, origin.lon);
+  const dDest = haversineNm(lat, lon, destination.lat, destination.lon);
+  const excessNm = dOrig + dDest - legNm;
+
+  // Corridor ellipse envelope: accommodates ATC airways & weather deviations while
+  // rejecting stale routes from completely different city pairs.
+  const maxExcessNm = Math.min(260, Math.max(85, legNm * 0.28));
+  if (excessNm > maxExcessNm) {
+    return null;
+  }
+
+  // Once clear of terminal maneuvering (35 NM), verify track aligns with destination or return leg
+  if (dOrig > 35 && dDest > 35 && Number.isFinite(headingDeg)) {
+    const brgToDest = bearingDeg(lat, lon, destination.lat, destination.lon);
+    const brgToOrig = bearingDeg(lat, lon, origin.lat, origin.lon);
+    const diffToDest = angleDiffDeg(headingDeg, brgToDest);
+    const diffToOrig = angleDiffDeg(headingDeg, brgToOrig);
+
+    if (diffToDest > 105 && diffToOrig < 75) {
+      return { origin: destination, destination: origin };
+    }
+    if (diffToDest > 95) {
+      return null;
+    }
+  }
+
+  return { origin, destination };
+}
+
 function inferVehicleClass(carrierIcao: string, callsign: string): VehicleClass {
   if (carrierIcao === 'FDX' || carrierIcao === 'UPS' || carrierIcao === 'GTI' || carrierIcao === 'CLX') {
     return 'cargo';
@@ -336,13 +396,26 @@ export async function lookupFlightRoute(rawCallsign: string): Promise<RouteCache
 
 function applyRouteMetrics(flight: TrackableAsset, entry: RouteCacheEntry): void {
   if (!entry.origin || !entry.destination) return;
-  flight.origin = entry.origin;
-  flight.destination = entry.destination;
+
+  const verified = validateAndOrientRoute(
+    flight.lat,
+    flight.lon,
+    flight.headingDeg,
+    entry.origin,
+    entry.destination,
+  );
+  if (!verified) {
+    // Reject stale/mismatched static callsign route so we never plot a detached line
+    return;
+  }
+
+  flight.origin = verified.origin;
+  flight.destination = verified.destination;
   if (entry.carrierName && flight.carrierName === flight.carrierIcao) {
     flight.carrierName = entry.carrierName;
   }
   const remNm = Math.round(
-    haversineNm(flight.lat, flight.lon, entry.destination.lat, entry.destination.lon),
+    haversineNm(flight.lat, flight.lon, verified.destination.lat, verified.destination.lon),
   );
   flight.remainingNm = remNm;
   if (flight.groundSpeedKts > 60) {

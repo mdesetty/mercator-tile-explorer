@@ -4,7 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
-import { getAviationWeather, getLiveFlights, lookupFlightRoute } from './aviationService.js';
+import {
+  getAviationWeather,
+  getLiveFlights,
+  lookupFlightRoute,
+  validateAndOrientRoute,
+} from './aviationService.js';
 import { forwardGeocode, reverseGeocode } from './geocoder.js';
 import { LocalProtomapsService } from './pmtilesService.js';
 
@@ -274,7 +279,7 @@ app.get('/api/aviation/flights', async (req, res) => {
   }
 });
 
-// On-demand flight route lookup (adsbdb.com primary + hexdb.io fallback, cached 6h)
+// On-demand flight route lookup (adsbdb.com primary + hexdb.io fallback, validated against position/heading)
 app.get('/api/aviation/route/:callsign', async (req, res) => {
   try {
     const callsign = req.params.callsign.trim().toUpperCase();
@@ -283,13 +288,38 @@ app.get('/api/aviation/route/:callsign', async (req, res) => {
       return;
     }
     const entry = await lookupFlightRoute(callsign);
-    res.setHeader('Cache-Control', 'public, max-age=1800');
+    let origin = entry.origin ?? null;
+    let destination = entry.destination ?? null;
+
+    const lat = Number.parseFloat(String(req.query.lat ?? ''));
+    const lon = Number.parseFloat(String(req.query.lon ?? ''));
+    const hdg = Number.parseFloat(String(req.query.hdg ?? ''));
+    const hasPosition = Number.isFinite(lat) && Number.isFinite(lon);
+
+    if (hasPosition && origin && destination) {
+      const verified = validateAndOrientRoute(
+        lat,
+        lon,
+        Number.isFinite(hdg) ? hdg : NaN,
+        origin,
+        destination,
+      );
+      if (verified) {
+        origin = verified.origin;
+        destination = verified.destination;
+      } else {
+        origin = null;
+        destination = null;
+      }
+    }
+
+    res.setHeader('Cache-Control', hasPosition ? 'no-cache' : 'public, max-age=1800');
     res.json({
       callsign,
-      origin: entry.origin ?? null,
-      destination: entry.destination ?? null,
+      origin,
+      destination,
       carrierName: entry.carrierName ?? null,
-      routeSource: entry.routeSource ?? null,
+      routeSource: origin && destination ? (entry.routeSource ?? null) : null,
     });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

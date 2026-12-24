@@ -305,7 +305,15 @@ export function App() {
     fetchedRouteCallsignsRef.current.add(callsign);
 
     const controller = new AbortController();
-    fetchFlightRoute(callsign, controller.signal)
+    fetchFlightRoute(
+      callsign,
+      {
+        lat: selectedFlight.lat,
+        lon: selectedFlight.lon,
+        headingDeg: selectedFlight.headingDeg,
+      },
+      controller.signal,
+    )
       .then((route) => {
         if (controller.signal.aborted || !route?.origin || !route?.destination) return;
         const orig = route.origin;

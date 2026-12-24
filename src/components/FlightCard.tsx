@@ -102,9 +102,15 @@ export function FlightCard({
             <span className="route-carrier">{flight.carrierName}</span>
           </div>
           <div className="route-eta">
-            {flight.remainingNm ? `${flight.remainingNm} NM` : ''}
-            {flight.remainingNm && flight.etaMinutes ? ' · ' : ''}
-            {flight.etaMinutes ? `ETA ${flight.etaMinutes}m` : ''}
+            {flight.origin && flight.destination ? (
+              <>
+                {flight.remainingNm ? `${flight.remainingNm} NM` : ''}
+                {flight.remainingNm && flight.etaMinutes ? ' · ' : ''}
+                {flight.etaMinutes ? `ETA ${flight.etaMinutes}m` : ''}
+              </>
+            ) : flight.source === 'adsb-live' ? (
+              'Route unverified (ADS-B)'
+            ) : null}
           </div>
         </div>
 
