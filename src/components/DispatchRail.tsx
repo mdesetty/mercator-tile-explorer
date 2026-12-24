@@ -28,6 +28,7 @@ interface DispatchRailProps {
   includeAllCarriers: boolean;
   alertsOnly: boolean;
   upstreamNote?: string;
+  embedded?: boolean;
   onToggleCarrier: (icao: string) => void;
   onSelectAllCarriers: () => void;
   onToggleAlertsOnly: () => void;
@@ -51,6 +52,7 @@ export function DispatchRail({
   includeAllCarriers,
   alertsOnly,
   upstreamNote,
+  embedded = false,
   onToggleCarrier,
   onSelectAllCarriers,
   onToggleAlertsOnly,
@@ -68,7 +70,7 @@ export function DispatchRail({
     ? flights.filter((f) => f.severity !== 'nominal')
     : flights;
 
-  if (!isOpen) {
+  if (!embedded && !isOpen) {
     return (
       <div className="dispatch-rail-collapsed">
         <button
@@ -95,27 +97,29 @@ export function DispatchRail({
   return (
     <aside
       id="dispatch-queue-rail"
-      className="panel dispatch-rail"
+      className={embedded ? 'dispatch-rail-embedded' : 'panel dispatch-rail'}
       aria-label="Flight dispatch queue and alerts"
     >
-      <div className="rail-header">
-        <div className="rail-title-row">
-          <Radio size={14} className={opsMode === 'live' ? 'pulse-green-icon' : 'pulse-amber-icon'} />
-          <span className="rail-title">
-            {opsMode === 'live' ? 'Live Dispatch Desk' : 'Simulator Desk'}
-          </span>
+      {!embedded && (
+        <div className="rail-header">
+          <div className="rail-title-row">
+            <Radio size={14} className={opsMode === 'live' ? 'pulse-green-icon' : 'pulse-amber-icon'} />
+            <span className="rail-title">
+              {opsMode === 'live' ? 'Live Dispatch Desk' : 'Simulator Desk'}
+            </span>
+          </div>
+          <button
+            id="collapse-dispatch-rail-btn"
+            type="button"
+            className="icon-btn-sm"
+            onClick={onToggleOpen}
+            title="Collapse dispatch queue"
+            aria-label="Collapse dispatch queue"
+          >
+            <ChevronLeft size={15} />
+          </button>
         </div>
-        <button
-          id="collapse-dispatch-rail-btn"
-          type="button"
-          className="icon-btn-sm"
-          onClick={onToggleOpen}
-          title="Collapse dispatch queue"
-          aria-label="Collapse dispatch queue"
-        >
-          <ChevronLeft size={15} />
-        </button>
-      </div>
+      )}
 
       <div className="rail-kpi-row">
         <div className="kpi-chip">

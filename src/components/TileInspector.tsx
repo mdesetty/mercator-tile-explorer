@@ -11,6 +11,7 @@ interface TileInspectorProps {
   tile: TileCoord | null;
   place: GeocodeResult | null;
   isReverseGeocoding: boolean;
+  embedded?: boolean;
   onReplayAnimation: () => void;
   onFitTile: () => void;
   onResetWorld: () => void;
@@ -30,19 +31,24 @@ export function TileInspector({
   tile,
   place,
   isReverseGeocoding,
+  embedded = false,
   onReplayAnimation,
   onFitTile,
   onResetWorld,
 }: TileInspectorProps) {
   if (!tile) {
+    const hint = (
+      <div className={embedded ? 'inspector-hint-embedded' : 'panel inspector-hint'}>
+        <Compass size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        <span>
+          Say or type a city to spin the 3D globe, highlight its Web Mercator tile in blue, and transition smoothly into the 2D map.
+        </span>
+      </div>
+    );
+    if (embedded) return hint;
     return (
       <section className="inspector-overlay" aria-label="Usage hint">
-        <div className="panel inspector-hint">
-          <Compass size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-          <span>
-            Say or type a city to spin the 3D globe, highlight its Web Mercator tile in blue, and transition smoothly into the 2D map.
-          </span>
-        </div>
+        {hint}
       </section>
     );
   }
@@ -53,13 +59,8 @@ export function TileInspector({
   const lat = place?.lat ?? (bounds.north + bounds.south) / 2;
   const lon = place?.lon ?? (bounds.east + bounds.west) / 2;
 
-  return (
-    <section
-      id="tile-inspector-card"
-      className="inspector-overlay"
-      aria-label="Selected Web Mercator tile details"
-    >
-      <div className="panel inspector-card">
+  const cardBody = (
+    <>
         <div className="inspector-top">
           <div style={{ minWidth: 0 }}>
             <h2 className="inspector-place-name">
@@ -158,7 +159,28 @@ export function TileInspector({
             <span>3D Globe</span>
           </button>
         </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div
+        id="tile-inspector-card"
+        className="inspector-card-embedded"
+        aria-label="Selected Web Mercator tile details"
+      >
+        {cardBody}
       </div>
+    );
+  }
+
+  return (
+    <section
+      id="tile-inspector-card"
+      className="inspector-overlay"
+      aria-label="Selected Web Mercator tile details"
+    >
+      <div className="panel inspector-card">{cardBody}</div>
     </section>
   );
 }

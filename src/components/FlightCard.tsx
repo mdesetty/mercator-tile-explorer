@@ -22,6 +22,7 @@ interface FlightCardProps {
   opsMode: OpsMode;
   airports: AirportStation[];
   showAlternatesDrawer: boolean;
+  embedded?: boolean;
   onToggleAlternatesDrawer: (open: boolean) => void;
   onClose: () => void;
   onReplayAnimation: () => void;
@@ -36,6 +37,7 @@ export function FlightCard({
   opsMode,
   airports,
   showAlternatesDrawer,
+  embedded = false,
   onToggleAlternatesDrawer,
   onClose,
   onReplayAnimation,
@@ -58,13 +60,8 @@ export function FlightCard({
     ? getRankedAlternates(flight, airports, 4)
     : [];
 
-  return (
-    <section
-      id="tactical-flight-card"
-      className="flight-card-overlay"
-      aria-label={`Tactical telemetry for flight ${flight.callsign}`}
-    >
-      <div className="panel flight-card">
+  const body = (
+    <>
         <div className="flight-card-header">
           <div className="flight-card-ident">
             <span className={`sev-dot sev-${flight.severity}`} />
@@ -81,16 +78,18 @@ export function FlightCard({
             <span className="source-pill">
               {flight.source === 'adsb-live' ? 'Live ADS-B' : 'Simulator'}
             </span>
-            <button
-              id="close-flight-card-btn"
-              type="button"
-              className="icon-btn-sm"
-              onClick={onClose}
-              title="Close flight inspector"
-              aria-label="Close flight inspector"
-            >
-              <X size={14} />
-            </button>
+            {!embedded && (
+              <button
+                id="close-flight-card-btn"
+                type="button"
+                className="icon-btn-sm"
+                onClick={onClose}
+                title="Close flight inspector"
+                aria-label="Close flight inspector"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -282,7 +281,28 @@ export function FlightCard({
             <span>3D Globe</span>
           </button>
         </div>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div
+        id="tactical-flight-card"
+        className="flight-card-embedded"
+        aria-label={`Tactical telemetry for flight ${flight.callsign}`}
+      >
+        {body}
       </div>
+    );
+  }
+
+  return (
+    <section
+      id="tactical-flight-card"
+      className="flight-card-overlay"
+      aria-label={`Tactical telemetry for flight ${flight.callsign}`}
+    >
+      <div className="panel flight-card">{body}</div>
     </section>
   );
 }

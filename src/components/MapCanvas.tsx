@@ -72,6 +72,7 @@ interface MapCanvasProps {
   markerLabel?: string;
   worldResetNonce: number;
   fitTileNonce: number;
+  bottomInsetPx?: number;
   onMapClick: (lat: number, lon: number, tile: TileCoord, mapZoom: number) => void;
   onSelectFlight: (flight: TrackableAsset) => void;
   onSelectAirport: (airport: AirportStation) => void;
@@ -922,6 +923,7 @@ export function MapCanvas({
   markerLabel,
   worldResetNonce,
   fitTileNonce,
+  bottomInsetPx,
   onMapClick,
   onSelectFlight,
   onSelectAirport,
@@ -951,6 +953,7 @@ export function MapCanvas({
   const sigmetsRef = useRef(sigmets);
   const airportsRef = useRef(airports);
   const selectionRef = useRef(selection);
+  const bottomInsetPxRef = useRef(bottomInsetPx);
   const onMapClickRef = useRef(onMapClick);
   const onSelectFlightRef = useRef(onSelectFlight);
   const onSelectAirportRef = useRef(onSelectAirport);
@@ -968,6 +971,17 @@ export function MapCanvas({
   sectorFlightsRef.current = sectorFlights;
   selectedFlightIdRef.current = selectedFlightId;
   selectedTileFilterRef.current = selectedTileFilter;
+  bottomInsetPxRef.current = bottomInsetPx;
+
+  const getFitPadding = () =>
+    window.innerWidth <= 860
+      ? {
+          top: 118,
+          right: 24,
+          bottom: Math.max(96, (bottomInsetPxRef.current ?? 84) + 24),
+          left: 24,
+        }
+      : { top: 120, right: 250, bottom: 180, left: 350 };
   sigmetsRef.current = sigmets;
   airportsRef.current = airports;
   selectionRef.current = selection;
@@ -1657,10 +1671,7 @@ export function MapCanvas({
       durationMs: number,
     ) => {
       const bounds = tileToBounds(tile);
-      const isCompactViewport = window.innerWidth < 860;
-      const fitPadding = isCompactViewport
-        ? { top: 120, right: 32, bottom: 240, left: 32 }
-        : { top: 120, right: 250, bottom: 180, left: 350 };
+      const fitPadding = getFitPadding();
 
       if (!isFlight) {
         setMarker(lat, lon, label);
@@ -1795,10 +1806,7 @@ export function MapCanvas({
         }
         onPhaseChangeRef.current('focused', `Focused on ${label}`);
       } else {
-        const isCompactViewport = window.innerWidth < 860;
-        const fitPadding = isCompactViewport
-          ? { top: 120, right: 32, bottom: 240, left: 32 }
-          : { top: 120, right: 250, bottom: 180, left: 350 };
+        const fitPadding = getFitPadding();
 
         if (!isFlight) {
           applySelectionHighlight(tile);
@@ -1903,10 +1911,7 @@ export function MapCanvas({
     if (!map || !active) return;
 
     const bounds = tileToBounds(active.tile);
-    const isCompactViewport = window.innerWidth < 860;
-    const fitPadding = isCompactViewport
-      ? { top: 120, right: 32, bottom: 240, left: 32 }
-      : { top: 120, right: 250, bottom: 180, left: 350 };
+    const fitPadding = getFitPadding();
 
     const camera = map.cameraForBounds(
       [

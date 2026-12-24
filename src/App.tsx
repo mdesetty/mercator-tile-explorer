@@ -10,6 +10,12 @@ import {
   type SelectionTarget,
 } from './components/MapCanvas';
 import { MapControls } from './components/MapControls';
+import {
+  MobileBottomSheet,
+  MobileMapActions,
+  type MobileSheetView,
+  type SheetDetent,
+} from './components/MobileBottomSheet';
 import { SearchBar } from './components/SearchBar';
 import { TileInspector } from './components/TileInspector';
 import {
@@ -31,6 +37,7 @@ import {
   stepSimulatorState,
   type SimulatorState,
 } from './lib/simulator';
+import { useIsMobile } from './lib/useIsMobile';
 import { parseDispatchCommand } from './lib/voiceCommands';
 import type {
   AirportStation,
@@ -114,6 +121,10 @@ export function App() {
   const [simState, setSimState] = useState<SimulatorState>(() =>
     createSimulatorState('convective-storm'),
   );
+
+  const isMobile = useIsMobile(860);
+  const [mobileSheetView, setMobileSheetView] = useState<MobileSheetView>('queue');
+  const [mobileSheetDetent, setMobileSheetDetent] = useState<SheetDetent>('peek');
 
   // Selection, cell filter, inspection & choreography state
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
@@ -353,6 +364,10 @@ export function App() {
       setSelectedPlace(null);
       setShowAlternatesDrawer(false);
       setSelectedFlightId(flight.id);
+      if (isMobile) {
+        setMobileSheetView('flight');
+        setMobileSheetDetent('half');
+      }
 
       const tile = latLonToTile(flight.lat, flight.lon, gridZoom);
       setSelection({
@@ -365,7 +380,7 @@ export function App() {
         flightId: flight.id,
       });
     },
-    [gridZoom],
+    [gridZoom, isMobile],
   );
 
   // Select a geocoded city or airport -> highlights its cell and filters flights to that cell
@@ -377,6 +392,10 @@ export function App() {
       setSelectedFlightId(null);
       setShowAlternatesDrawer(false);
       setSelectedPlace(place);
+      if (isMobile) {
+        setMobileSheetView('queue');
+        setMobileSheetDetent('peek');
+      }
 
       const tile = latLonToTile(place.lat, place.lon, gridZoom);
       setSelectedTileFilter(tile);
@@ -389,7 +408,7 @@ export function App() {
         animateFromWorld: projectionMode === 'globe',
       });
     },
-    [gridZoom, projectionMode],
+    [gridZoom, isMobile, projectionMode],
   );
 
   // Click an airport METAR dot on the map
@@ -412,42 +431,58 @@ export function App() {
   );
 
   // Click any Web Mercator tile -> highlight in blue, filter flights to that cell, & reverse-geocode
-  const handleMapClick = useCallback(async (lat: number, lon: number, tile: TileCoord) => {
-    reverseAbortRef.current?.abort();
-    const controller = new AbortController();
-    reverseAbortRef.current = controller;
+  const handleMapClick = useCallback(
+    async (lat: number, lon: number, tile: TileCoord) => {
+      reverseAbortRef.current?.abort();
+      const controller = new AbortController();
+      reverseAbortRef.current = controller;
 
-    setErrorMessage(null);
+      setErrorMessage(null);
+      setSelectedFlightId(null);
+      setShowAlternatesDrawer(false);
+      setIsReverseGeocoding(true);
+      setSelectedPlace(null);
+      setSelectedTileFilter(tile);
+      if (isMobile) {
+        setMobileSheetView('queue');
+        setMobileSheetDetent('peek');
+      }
+
+      setSelection({
+        id: nextSelectionIdRef.current++,
+        lat,
+        lon,
+        label: `Sector ${tile.z}/${tile.x}/${tile.y}`,
+        tile,
+        animateFromWorld: false,
+      });
+
+      try {
+        const reversed = await reverseGeocodePoint(lat, lon, controller.signal);
+        if (!controller.signal.aborted) {
+          setSelectedPlace(reversed);
+        }
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError') {
+          setErrorMessage('Reverse geocoding failed for this point.');
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsReverseGeocoding(false);
+        }
+      }
+    },
+    [isMobile],
+  );
+
+  const handleCloseFlight = useCallback(() => {
     setSelectedFlightId(null);
     setShowAlternatesDrawer(false);
-    setIsReverseGeocoding(true);
-    setSelectedPlace(null);
-    setSelectedTileFilter(tile);
-
-    setSelection({
-      id: nextSelectionIdRef.current++,
-      lat,
-      lon,
-      label: `Sector ${tile.z}/${tile.x}/${tile.y}`,
-      tile,
-      animateFromWorld: false,
-    });
-
-    try {
-      const reversed = await reverseGeocodePoint(lat, lon, controller.signal);
-      if (!controller.signal.aborted) {
-        setSelectedPlace(reversed);
-      }
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        setErrorMessage('Reverse geocoding failed for this point.');
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsReverseGeocoding(false);
-      }
+    if (isMobile) {
+      setMobileSheetView('queue');
+      setMobileSheetDetent('peek');
     }
-  }, []);
+  }, [isMobile]);
 
   const handleClearTileFilter = useCallback(() => {
     setSelectedTileFilter(null);
@@ -455,14 +490,22 @@ export function App() {
     if (!selectedFlightId) {
       setSelection(null);
     }
-  }, [selectedFlightId]);
+    if (isMobile) {
+      setMobileSheetView('queue');
+      setMobileSheetDetent('peek');
+    }
+  }, [isMobile, selectedFlightId]);
 
   const handleResetWorld = useCallback(() => {
     setSelectedTileFilter(null);
     setSelectedPlace(null);
     setSelection(null);
+    if (isMobile) {
+      setMobileSheetView('queue');
+      setMobileSheetDetent('peek');
+    }
     setWorldResetNonce((n) => n + 1);
-  }, []);
+  }, [isMobile]);
 
   // Switch between Live ADS-B and Scenario Simulator
   const handleOpsModeChange = useCallback(
@@ -644,9 +687,28 @@ export function App() {
     setStatusMessage(detail ?? null);
   }, []);
 
+  const alertCount = visibleFlights.filter((f) => f.severity !== 'nominal').length;
+  const criticalCount = visibleFlights.filter((f) => f.severity === 'critical').length;
+  const viewportH = typeof window !== 'undefined' ? window.innerHeight || 844 : 844;
+  const mobileBottomInsetPx =
+    mobileSheetDetent === 'peek'
+      ? 80
+      : mobileSheetDetent === 'half'
+        ? Math.round(viewportH * 0.46)
+        : Math.round(viewportH * 0.65);
+
+  const rerouteFlight = (id: string) => {
+    setSimState((prev) => applySuggestedReroute(prev, id));
+    flashCommandFeedback('Weather detour reroute plotted around convective cell');
+  };
+  const divertFlight = (id: string, alt: AirportStation) => {
+    setSimState((prev) => applyDiversion(prev, id, alt));
+    flashCommandFeedback(`Diversion leg plotted to ${alt.icao} (${alt.city})`);
+  };
+
   return (
     <main
-      className={`app-shell ${railOpen ? 'rail-open' : 'rail-closed'} ${opsMode === 'simulator' ? 'mode-sim' : 'mode-live'}`}
+      className={`app-shell ${railOpen ? 'rail-open' : 'rail-closed'} ${opsMode === 'simulator' ? 'mode-sim' : 'mode-live'} ${isMobile ? `is-mobile sheet-${mobileSheetDetent}` : ''}`}
       data-theme={theme === 'dark' ? 'dark' : 'light'}
     >
       <h1 className="sr-only">
@@ -673,6 +735,7 @@ export function App() {
         markerLabel={selectedPlace?.name}
         worldResetNonce={worldResetNonce}
         fitTileNonce={fitTileNonce}
+        bottomInsetPx={isMobile ? mobileBottomInsetPx : undefined}
         onMapClick={handleMapClick}
         onSelectFlight={(f) => handleSelectFlight(f, false)}
         onSelectAirport={handleSelectAirport}
@@ -705,100 +768,211 @@ export function App() {
         onSearchError={setErrorMessage}
       />
 
-      <DispatchRail
-        isOpen={railOpen}
-        onToggleOpen={() => setRailOpen((o) => !o)}
-        opsMode={opsMode}
-        flights={visibleFlights}
-        unfilteredCount={activeFlights.length}
-        totalTracked={opsMode === 'live' ? liveTotalTracked : simState.flights.length}
-        sigmetCount={activeSigmets.length}
-        selectedFlightId={selectedFlightId}
-        selectedTileFilter={selectedTileFilter}
-        selectedTilePlaceName={selectedPlace?.name ?? null}
-        selectedCarriers={selectedCarriers}
-        includeAllCarriers={includeAllCarriers}
-        alertsOnly={alertsOnly}
-        upstreamNote={liveUpstreamNote}
-        onToggleCarrier={handleToggleCarrier}
-        onSelectAllCarriers={() => setIncludeAllCarriers(true)}
-        onToggleAlertsOnly={() => setAlertsOnly((a) => !a)}
-        onClearTileFilter={handleClearTileFilter}
-        onSelectFlight={(f) => handleSelectFlight(f, false)}
-        onSwitchToSimulator={() => handleOpsModeChange('simulator', 'convective-storm')}
-      />
+      {!isMobile ? (
+        <>
+          <DispatchRail
+            isOpen={railOpen}
+            onToggleOpen={() => setRailOpen((o) => !o)}
+            opsMode={opsMode}
+            flights={visibleFlights}
+            unfilteredCount={activeFlights.length}
+            totalTracked={opsMode === 'live' ? liveTotalTracked : simState.flights.length}
+            sigmetCount={activeSigmets.length}
+            selectedFlightId={selectedFlightId}
+            selectedTileFilter={selectedTileFilter}
+            selectedTilePlaceName={selectedPlace?.name ?? null}
+            selectedCarriers={selectedCarriers}
+            includeAllCarriers={includeAllCarriers}
+            alertsOnly={alertsOnly}
+            upstreamNote={liveUpstreamNote}
+            onToggleCarrier={handleToggleCarrier}
+            onSelectAllCarriers={() => setIncludeAllCarriers(true)}
+            onToggleAlertsOnly={() => setAlertsOnly((a) => !a)}
+            onClearTileFilter={handleClearTileFilter}
+            onSelectFlight={(f) => handleSelectFlight(f, false)}
+            onSwitchToSimulator={() => handleOpsModeChange('simulator', 'convective-storm')}
+          />
 
-      <MapControls
-        gridZoom={gridZoom}
-        onGridZoomChange={handleGridZoomChange}
-        showGrid={showGrid}
-        onToggleGrid={() => setShowGrid((prev) => !prev)}
-        showTileLabels={showTileLabels}
-        onToggleTileLabels={() => setShowTileLabels((prev) => !prev)}
-        showTileCard={showTileCard}
-        onToggleTileCard={() => setShowTileCard((prev) => !prev)}
-        showSigmets={showSigmets}
-        onToggleSigmets={() => setShowSigmets((prev) => !prev)}
-        showRadar={showRadar}
-        onToggleRadar={() => setShowRadar((prev) => !prev)}
-        showAirports={showAirports}
-        onToggleAirports={() => setShowAirports((prev) => !prev)}
-        theme={theme}
-        onThemeChange={setTheme}
-        tilesets={tilesets}
-        activeTilesetId={activeTilesetId}
-        tilesDir={tilesDir}
-        onTilesetChange={setActiveTilesetId}
-        projectionMode={projectionMode}
-        onResetWorld={handleResetWorld}
-      />
+          <MapControls
+            gridZoom={gridZoom}
+            onGridZoomChange={handleGridZoomChange}
+            showGrid={showGrid}
+            onToggleGrid={() => setShowGrid((prev) => !prev)}
+            showTileLabels={showTileLabels}
+            onToggleTileLabels={() => setShowTileLabels((prev) => !prev)}
+            showTileCard={showTileCard}
+            onToggleTileCard={() => setShowTileCard((prev) => !prev)}
+            showSigmets={showSigmets}
+            onToggleSigmets={() => setShowSigmets((prev) => !prev)}
+            showRadar={showRadar}
+            onToggleRadar={() => setShowRadar((prev) => !prev)}
+            showAirports={showAirports}
+            onToggleAirports={() => setShowAirports((prev) => !prev)}
+            theme={theme}
+            onThemeChange={setTheme}
+            tilesets={tilesets}
+            activeTilesetId={activeTilesetId}
+            tilesDir={tilesDir}
+            onTilesetChange={setActiveTilesetId}
+            projectionMode={projectionMode}
+            onResetWorld={handleResetWorld}
+          />
 
-      {selectedFlight ? (
-        <FlightCard
-          flight={selectedFlight}
-          gridZoom={gridZoom}
-          opsMode={opsMode}
-          airports={activeAirports}
-          showAlternatesDrawer={showAlternatesDrawer}
-          onToggleAlternatesDrawer={setShowAlternatesDrawer}
-          onClose={() => {
-            setSelectedFlightId(null);
-            setShowAlternatesDrawer(false);
-          }}
-          onReplayAnimation={handleReplayAnimation}
-          onResetGlobe={handleResetWorld}
-          onSuggestReroute={(id) => {
-            setSimState((prev) => applySuggestedReroute(prev, id));
-            flashCommandFeedback('Weather detour reroute plotted around convective cell');
-          }}
-          onDivertToAlternate={(id, alt) => {
-            setSimState((prev) => applyDiversion(prev, id, alt));
-            flashCommandFeedback(`Diversion leg plotted to ${alt.icao} (${alt.city})`);
-          }}
-        />
-      ) : showTileCard ? (
-        <TileInspector
-          tile={selectedTileFilter ?? selection?.tile ?? null}
-          place={selectedPlace}
-          isReverseGeocoding={isReverseGeocoding}
-          onReplayAnimation={handleReplayAnimation}
-          onFitTile={() => setFitTileNonce((n) => n + 1)}
-          onResetWorld={handleResetWorld}
-        />
-      ) : null}
+          {selectedFlight ? (
+            <FlightCard
+              flight={selectedFlight}
+              gridZoom={gridZoom}
+              opsMode={opsMode}
+              airports={activeAirports}
+              showAlternatesDrawer={showAlternatesDrawer}
+              onToggleAlternatesDrawer={setShowAlternatesDrawer}
+              onClose={handleCloseFlight}
+              onReplayAnimation={handleReplayAnimation}
+              onResetGlobe={handleResetWorld}
+              onSuggestReroute={rerouteFlight}
+              onDivertToAlternate={divertFlight}
+            />
+          ) : showTileCard ? (
+            <TileInspector
+              tile={selectedTileFilter ?? selection?.tile ?? null}
+              place={selectedPlace}
+              isReverseGeocoding={isReverseGeocoding}
+              onReplayAnimation={handleReplayAnimation}
+              onFitTile={() => setFitTileNonce((n) => n + 1)}
+              onResetWorld={handleResetWorld}
+            />
+          ) : null}
 
-      {hoverInfo && (
-        <div className="cursor-readout" aria-hidden="true">
-          <span>
-            Sector{' '}
-            <strong>
-              {hoverInfo.tile.z}/{hoverInfo.tile.x}/{hoverInfo.tile.y}
-            </strong>
-          </span>
-          <span>
-            {hoverInfo.lat.toFixed(2)}°, {hoverInfo.lon.toFixed(2)}°
-          </span>
-        </div>
+          {hoverInfo && (
+            <div className="cursor-readout" aria-hidden="true">
+              <span>
+                Sector{' '}
+                <strong>
+                  {hoverInfo.tile.z}/{hoverInfo.tile.x}/{hoverInfo.tile.y}
+                </strong>
+              </span>
+              <span>
+                {hoverInfo.lat.toFixed(2)}°, {hoverInfo.lon.toFixed(2)}°
+              </span>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <MobileMapActions
+            sheetView={mobileSheetView}
+            sheetDetent={mobileSheetDetent}
+            projectionMode={projectionMode}
+            alertCount={alertCount}
+            criticalCount={criticalCount}
+            onToggleLayers={() => {
+              if (mobileSheetView === 'layers' && mobileSheetDetent !== 'peek') {
+                setMobileSheetView('queue');
+                setMobileSheetDetent('peek');
+              } else {
+                setMobileSheetView('layers');
+                setMobileSheetDetent('half');
+              }
+            }}
+            onResetWorld={handleResetWorld}
+            onToggleQueue={() => {
+              if (mobileSheetView === 'queue' && mobileSheetDetent !== 'peek') {
+                setMobileSheetDetent('peek');
+              } else {
+                setMobileSheetView('queue');
+                setMobileSheetDetent('half');
+              }
+            }}
+          />
+
+          <MobileBottomSheet
+            view={mobileSheetView}
+            detent={mobileSheetDetent}
+            onDetentChange={setMobileSheetDetent}
+            onViewChange={setMobileSheetView}
+            opsMode={opsMode}
+            flightsCount={visibleFlights.length}
+            alertCount={alertCount}
+            criticalCount={criticalCount}
+            selectedTileFilter={selectedTileFilter}
+            selectedFlight={selectedFlight}
+            onClearTileFilter={handleClearTileFilter}
+            onCloseFlight={handleCloseFlight}
+            gridZoom={gridZoom}
+            onGridZoomChange={handleGridZoomChange}
+            showGrid={showGrid}
+            onToggleGrid={() => setShowGrid((prev) => !prev)}
+            showTileLabels={showTileLabels}
+            onToggleTileLabels={() => setShowTileLabels((prev) => !prev)}
+            showTileCard={showTileCard}
+            onToggleTileCard={() => setShowTileCard((prev) => !prev)}
+            showSigmets={showSigmets}
+            onToggleSigmets={() => setShowSigmets((prev) => !prev)}
+            showRadar={showRadar}
+            onToggleRadar={() => setShowRadar((prev) => !prev)}
+            showAirports={showAirports}
+            onToggleAirports={() => setShowAirports((prev) => !prev)}
+            theme={theme}
+            onThemeChange={setTheme}
+            tilesets={tilesets}
+            activeTilesetId={activeTilesetId}
+            onTilesetChange={setActiveTilesetId}
+            queueContent={
+              <DispatchRail
+                embedded
+                isOpen
+                onToggleOpen={() => {}}
+                opsMode={opsMode}
+                flights={visibleFlights}
+                unfilteredCount={activeFlights.length}
+                totalTracked={opsMode === 'live' ? liveTotalTracked : simState.flights.length}
+                sigmetCount={activeSigmets.length}
+                selectedFlightId={selectedFlightId}
+                selectedTileFilter={selectedTileFilter}
+                selectedTilePlaceName={selectedPlace?.name ?? null}
+                selectedCarriers={selectedCarriers}
+                includeAllCarriers={includeAllCarriers}
+                alertsOnly={alertsOnly}
+                upstreamNote={liveUpstreamNote}
+                onToggleCarrier={handleToggleCarrier}
+                onSelectAllCarriers={() => setIncludeAllCarriers(true)}
+                onToggleAlertsOnly={() => setAlertsOnly((a) => !a)}
+                onClearTileFilter={handleClearTileFilter}
+                onSelectFlight={(f) => handleSelectFlight(f, false)}
+                onSwitchToSimulator={() => handleOpsModeChange('simulator', 'convective-storm')}
+              />
+            }
+            flightContent={
+              selectedFlight ? (
+                <FlightCard
+                  embedded
+                  flight={selectedFlight}
+                  gridZoom={gridZoom}
+                  opsMode={opsMode}
+                  airports={activeAirports}
+                  showAlternatesDrawer={showAlternatesDrawer}
+                  onToggleAlternatesDrawer={setShowAlternatesDrawer}
+                  onClose={handleCloseFlight}
+                  onReplayAnimation={handleReplayAnimation}
+                  onResetGlobe={handleResetWorld}
+                  onSuggestReroute={rerouteFlight}
+                  onDivertToAlternate={divertFlight}
+                />
+              ) : null
+            }
+            tileContent={
+              <TileInspector
+                embedded
+                tile={selectedTileFilter ?? selection?.tile ?? null}
+                place={selectedPlace}
+                isReverseGeocoding={isReverseGeocoding}
+                onReplayAnimation={handleReplayAnimation}
+                onFitTile={() => setFitTileNonce((n) => n + 1)}
+                onResetWorld={handleResetWorld}
+              />
+            }
+          />
+        </>
       )}
     </main>
   );
