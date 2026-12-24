@@ -49,6 +49,7 @@ interface SavedPrefs {
   showSigmets?: boolean;
   showRadar?: boolean;
   showAirports?: boolean;
+  showTileCard?: boolean;
 }
 
 function loadPrefs(): SavedPrefs {
@@ -75,6 +76,7 @@ export function App() {
   const [gridZoom, setGridZoom] = useState<number>(4);
   const [showGrid, setShowGrid] = useState<boolean>(initialPrefs.showGrid ?? true);
   const [showTileLabels, setShowTileLabels] = useState<boolean>(true);
+  const [showTileCard, setShowTileCard] = useState<boolean>(initialPrefs.showTileCard ?? false);
   const [showSigmets, setShowSigmets] = useState<boolean>(initialPrefs.showSigmets ?? true);
   const [showRadar, setShowRadar] = useState<boolean>(initialPrefs.showRadar ?? false);
   const [showAirports, setShowAirports] = useState<boolean>(initialPrefs.showAirports ?? true);
@@ -151,12 +153,13 @@ export function App() {
         showSigmets,
         showRadar,
         showAirports,
+        showTileCard,
       };
       window.localStorage.setItem(PREFS_KEY, JSON.stringify(payload));
     } catch {
       // ignore storage quota errors
     }
-  }, [theme, selectedCarriers, includeAllCarriers, showGrid, showSigmets, showRadar, showAirports]);
+  }, [theme, selectedCarriers, includeAllCarriers, showGrid, showSigmets, showRadar, showAirports, showTileCard]);
 
   // Load local Protomaps archives
   useEffect(() => {
@@ -629,6 +632,8 @@ export function App() {
         onToggleGrid={() => setShowGrid((prev) => !prev)}
         showTileLabels={showTileLabels}
         onToggleTileLabels={() => setShowTileLabels((prev) => !prev)}
+        showTileCard={showTileCard}
+        onToggleTileCard={() => setShowTileCard((prev) => !prev)}
         showSigmets={showSigmets}
         onToggleSigmets={() => setShowSigmets((prev) => !prev)}
         showRadar={showRadar}
@@ -668,7 +673,7 @@ export function App() {
             flashCommandFeedback(`Diversion leg plotted to ${alt.icao} (${alt.city})`);
           }}
         />
-      ) : (
+      ) : showTileCard ? (
         <TileInspector
           tile={selection?.tile ?? null}
           place={selectedPlace}
@@ -677,7 +682,7 @@ export function App() {
           onFitTile={() => setFitTileNonce((n) => n + 1)}
           onResetWorld={() => setWorldResetNonce((n) => n + 1)}
         />
-      )}
+      ) : null}
 
       {hoverInfo && (
         <div className="cursor-readout" aria-hidden="true">

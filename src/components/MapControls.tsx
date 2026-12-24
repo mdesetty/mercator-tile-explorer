@@ -6,6 +6,7 @@ import {
   Grid3X3,
   Layers,
   Minus,
+  PanelBottom,
   Plus,
   RadioTower,
   Tag,
@@ -28,6 +29,8 @@ interface MapControlsProps {
   onToggleGrid: () => void;
   showTileLabels: boolean;
   onToggleTileLabels: () => void;
+  showTileCard: boolean;
+  onToggleTileCard: () => void;
   showSigmets: boolean;
   onToggleSigmets: () => void;
   showRadar: boolean;
@@ -58,6 +61,8 @@ export function MapControls({
   onToggleGrid,
   showTileLabels,
   onToggleTileLabels,
+  showTileCard,
+  onToggleTileCard,
   showSigmets,
   onToggleSigmets,
   showRadar,
@@ -190,7 +195,7 @@ export function MapControls({
           type="button"
           className={`tool-btn ${drawerOpen ? 'active' : ''}`}
           onClick={() => setDrawerOpen((prev) => !prev)}
-          title="Protomaps basemap & grid label settings"
+          title="Protomaps basemap & display settings"
           aria-expanded={drawerOpen}
         >
           <Layers size={14} />
@@ -229,6 +234,19 @@ export function MapControls({
             >
               <Tag size={13} />
               <span>{showTileLabels ? 'On' : 'Off'}</span>
+            </button>
+          </div>
+
+          <div className="drawer-toggle-row">
+            <span className="control-label">Tile Inspector Card</span>
+            <button
+              id="toggle-tile-card-btn"
+              type="button"
+              className={`tool-btn ${showTileCard ? 'active' : ''}`}
+              onClick={onToggleTileCard}
+            >
+              <PanelBottom size={13} />
+              <span>{showTileCard ? 'On' : 'Off'}</span>
             </button>
           </div>
 
