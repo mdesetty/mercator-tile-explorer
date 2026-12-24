@@ -14,6 +14,7 @@ import { SearchBar } from './components/SearchBar';
 import { TileInspector } from './components/TileInspector';
 import {
   fetchAviationWeather,
+  fetchFlightRoute,
   fetchLiveFlights,
   fetchTilesets,
   geocodeLocation,
@@ -21,7 +22,7 @@ import {
   type GeocodeResult,
   type TilesetSummary,
 } from './lib/api';
-import { deadReckonLiveFlights } from './lib/geodesy';
+import { deadReckonLiveFlights, distanceNm } from './lib/geodesy';
 import { latLonToTile, type TileCoord } from './lib/mercator';
 import {
   applyDiversion,
@@ -273,6 +274,53 @@ export function App() {
     if (!selectedFlightId) return null;
     return activeFlights.find((f) => f.id === selectedFlightId) || null;
   }, [activeFlights, selectedFlightId]);
+
+  // On-demand origin/destination route enrichment when selecting any live flight
+  const fetchedRouteCallsignsRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (
+      opsMode !== 'live' ||
+      !selectedFlight ||
+      (selectedFlight.origin && selectedFlight.destination)
+    ) {
+      return;
+    }
+
+    const callsign = selectedFlight.callsign;
+    if (fetchedRouteCallsignsRef.current.has(callsign)) return;
+    fetchedRouteCallsignsRef.current.add(callsign);
+
+    const controller = new AbortController();
+    fetchFlightRoute(callsign, controller.signal)
+      .then((route) => {
+        if (controller.signal.aborted || !route?.origin || !route?.destination) return;
+        const orig = route.origin;
+        const dest = route.destination;
+        const patch = (list: TrackableAsset[]) =>
+          list.map((f) => {
+            if (f.callsign !== callsign) return f;
+            const remNm = Math.round(distanceNm(f.lat, f.lon, dest.lat, dest.lon));
+            const etaMinutes =
+              f.groundSpeedKts > 60 ? Math.round((remNm / f.groundSpeedKts) * 60) : undefined;
+            return {
+              ...f,
+              origin: orig,
+              destination: dest,
+              carrierName:
+                route.carrierName && f.carrierName === f.carrierIcao
+                  ? route.carrierName
+                  : f.carrierName,
+              remainingNm: remNm,
+              etaMinutes,
+            };
+          });
+        setRawLiveFlights(patch);
+        setLiveFlightsRendered(patch);
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [opsMode, selectedFlight]);
 
   // Select a flight -> spin 3D globe, highlight Web Mercator sector in blue, transition smoothly to 2D!
   const handleSelectFlight = useCallback(

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
-import { getAviationWeather, getLiveFlights } from './aviationService.js';
+import { getAviationWeather, getLiveFlights, lookupFlightRoute } from './aviationService.js';
 import { forwardGeocode, reverseGeocode } from './geocoder.js';
 import { LocalProtomapsService } from './pmtilesService.js';
 
@@ -269,6 +269,28 @@ app.get('/api/aviation/flights', async (req, res) => {
     const payload = await getLiveFlights({ carriers, includeAll, limit });
     res.setHeader('Cache-Control', 'no-cache');
     res.json(payload);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// On-demand flight route lookup (adsbdb.com primary + hexdb.io fallback, cached 6h)
+app.get('/api/aviation/route/:callsign', async (req, res) => {
+  try {
+    const callsign = req.params.callsign.trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,10}$/.test(callsign)) {
+      res.status(400).json({ error: 'Invalid callsign' });
+      return;
+    }
+    const entry = await lookupFlightRoute(callsign);
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.json({
+      callsign,
+      origin: entry.origin ?? null,
+      destination: entry.destination ?? null,
+      carrierName: entry.carrierName ?? null,
+      routeSource: entry.routeSource ?? null,
+    });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

@@ -1,6 +1,7 @@
 import { MAJOR_AIRPORTS, findAirportByCode } from '../../server/airports';
 import { WORLD_PLACES, type OfflinePlace } from '../../server/worldCities';
 import type {
+  AirportRef,
   AviationWeatherPayload,
   LiveFlightsResponse,
 } from '../types/dispatch';
@@ -265,4 +266,29 @@ export async function fetchAviationWeather(
     sigmets: [],
     radar: null,
   };
+}
+
+export interface FlightRouteLookupResponse {
+  callsign: string;
+  origin: AirportRef | null;
+  destination: AirportRef | null;
+  carrierName: string | null;
+  routeSource: 'adsbdb' | 'hexdb' | null;
+}
+
+export async function fetchFlightRoute(
+  callsign: string,
+  signal?: AbortSignal,
+): Promise<FlightRouteLookupResponse | null> {
+  try {
+    const res = await fetch(
+      `/api/aviation/route/${encodeURIComponent(callsign.trim().toUpperCase())}`,
+      { signal },
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as FlightRouteLookupResponse;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    return null;
+  }
 }

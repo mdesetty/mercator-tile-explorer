@@ -45,6 +45,8 @@ interface RawAdsbAircraft {
 interface RouteCacheEntry {
   origin?: AirportRef;
   destination?: AirportRef;
+  carrierName?: string;
+  routeSource?: 'adsbdb' | 'hexdb';
   fetchedAtMs: number;
 }
 
@@ -55,7 +57,9 @@ let adsbUpstreamNote: string | undefined;
 let adsbFetchInFlight: Promise<void> | null = null;
 
 const routeCache = new Map<string, RouteCacheEntry>();
-const ROUTE_CACHE_TTL_MS = 30 * 60 * 1000;
+const airportLookupCache = new Map<string, AirportRef | null>();
+const ROUTE_HIT_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for matched callsigns
+const ROUTE_MISS_TTL_MS = 30 * 60 * 1000; // 30 minutes for unknown callsigns
 const ADSB_CACHE_TTL_MS = 10 * 1000;
 
 let cachedWeather: AviationWeatherPayload | null = null;
@@ -83,6 +87,19 @@ async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 5500): 
   } finally {
     clearTimeout(timer);
   }
+}
+
+function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * toRad) *
+      Math.cos(lat2 * toRad) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return 3440.065 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
 function inferVehicleClass(carrierIcao: string, callsign: string): VehicleClass {
@@ -159,15 +176,11 @@ function evaluateLiveAlerts(ac: RawAdsbAircraft, altFt: number, vRate: number): 
   return { alerts, severity };
 }
 
-function toAirportRef(raw: {
-  icao?: string;
-  iata?: string;
-  name?: string;
-  lat?: number;
-  lon?: number;
-}): AirportRef | undefined {
-  if (!raw?.icao) return undefined;
-  const known = findAirportByCode(raw.icao);
+async function lookupAirportRef(code: string): Promise<AirportRef | undefined> {
+  const clean = code.trim().toUpperCase();
+  if (!clean) return undefined;
+
+  const known = findAirportByCode(clean);
   if (known) {
     return {
       icao: known.icao,
@@ -177,29 +190,179 @@ function toAirportRef(raw: {
       lon: known.lon,
     };
   }
-  if (typeof raw.lat === 'number' && typeof raw.lon === 'number') {
-    return {
-      icao: raw.icao.toUpperCase(),
-      iata: raw.iata?.toUpperCase(),
-      name: raw.name || raw.icao.toUpperCase(),
-      lat: raw.lat,
-      lon: raw.lon,
-    };
+
+  if (airportLookupCache.has(clean)) {
+    return airportLookupCache.get(clean) ?? undefined;
   }
+
+  try {
+    const raw = await fetchJson<{
+      icao?: string;
+      iata?: string;
+      airport?: string;
+      latitude?: number;
+      longitude?: number;
+    }>(`https://hexdb.io/api/v1/airport/icao/${encodeURIComponent(clean)}`, undefined, 3200);
+
+    if (raw?.icao && typeof raw.latitude === 'number' && typeof raw.longitude === 'number') {
+      const ref: AirportRef = {
+        icao: raw.icao.toUpperCase(),
+        iata: raw.iata?.toUpperCase(),
+        name: raw.airport || raw.icao.toUpperCase(),
+        lat: raw.latitude,
+        lon: raw.longitude,
+      };
+      airportLookupCache.set(clean, ref);
+      return ref;
+    }
+  } catch {
+    // ignore miss
+  }
+
+  airportLookupCache.set(clean, null);
   return undefined;
 }
 
-export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 28): Promise<void> {
+export async function lookupFlightRoute(rawCallsign: string): Promise<RouteCacheEntry> {
+  const callsign = rawCallsign.trim().toUpperCase();
+  const now = Date.now();
+  const cached = routeCache.get(callsign);
+  if (cached) {
+    const ttl = cached.origin && cached.destination ? ROUTE_HIT_TTL_MS : ROUTE_MISS_TTL_MS;
+    if (now - cached.fetchedAtMs < ttl) {
+      return cached;
+    }
+  }
+
+  // Primary free route feed: adsbdb.com (returns full origin/destination airport coordinates + airline)
+  try {
+    const data = await fetchJson<{
+      response?:
+        | string
+        | {
+            flightroute?: {
+              airline?: { name?: string };
+              origin?: {
+                icao_code?: string;
+                iata_code?: string;
+                name?: string;
+                latitude?: number;
+                longitude?: number;
+              };
+              destination?: {
+                icao_code?: string;
+                iata_code?: string;
+                name?: string;
+                latitude?: number;
+                longitude?: number;
+              };
+            };
+          };
+    }>(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign)}`, undefined, 3500);
+
+    if (data?.response && typeof data.response === 'object' && data.response.flightroute) {
+      const fr = data.response.flightroute;
+      const orig = fr.origin;
+      const dest = fr.destination;
+      if (
+        orig?.icao_code &&
+        dest?.icao_code &&
+        typeof orig.latitude === 'number' &&
+        typeof orig.longitude === 'number' &&
+        typeof dest.latitude === 'number' &&
+        typeof dest.longitude === 'number'
+      ) {
+        const entry: RouteCacheEntry = {
+          origin: {
+            icao: orig.icao_code.toUpperCase(),
+            iata: orig.iata_code?.toUpperCase(),
+            name: orig.name || orig.icao_code.toUpperCase(),
+            lat: orig.latitude,
+            lon: orig.longitude,
+          },
+          destination: {
+            icao: dest.icao_code.toUpperCase(),
+            iata: dest.iata_code?.toUpperCase(),
+            name: dest.name || dest.icao_code.toUpperCase(),
+            lat: dest.latitude,
+            lon: dest.longitude,
+          },
+          carrierName: fr.airline?.name,
+          routeSource: 'adsbdb',
+          fetchedAtMs: now,
+        };
+        routeCache.set(callsign, entry);
+        return entry;
+      }
+    }
+  } catch {
+    // fall through to hexdb.io
+  }
+
+  // Secondary free fallback: hexdb.io
+  try {
+    const hexRoute = await fetchJson<{ route?: string }>(
+      `https://hexdb.io/api/v1/route/icao/${encodeURIComponent(callsign)}`,
+      undefined,
+      3000,
+    );
+    if (hexRoute?.route && hexRoute.route.includes('-')) {
+      const parts = hexRoute.route.split('-').map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        const [origin, destination] = await Promise.all([
+          lookupAirportRef(parts[0]),
+          lookupAirportRef(parts[parts.length - 1]),
+        ]);
+        if (origin && destination) {
+          const entry: RouteCacheEntry = {
+            origin,
+            destination,
+            routeSource: 'hexdb',
+            fetchedAtMs: now,
+          };
+          routeCache.set(callsign, entry);
+          return entry;
+        }
+      }
+    }
+  } catch {
+    // ignore miss
+  }
+
+  const miss: RouteCacheEntry = { fetchedAtMs: now };
+  routeCache.set(callsign, miss);
+  return miss;
+}
+
+function applyRouteMetrics(flight: TrackableAsset, entry: RouteCacheEntry): void {
+  if (!entry.origin || !entry.destination) return;
+  flight.origin = entry.origin;
+  flight.destination = entry.destination;
+  if (entry.carrierName && flight.carrierName === flight.carrierIcao) {
+    flight.carrierName = entry.carrierName;
+  }
+  const remNm = Math.round(
+    haversineNm(flight.lat, flight.lon, entry.destination.lat, entry.destination.lon),
+  );
+  flight.remainingNm = remNm;
+  if (flight.groundSpeedKts > 60) {
+    flight.etaMinutes = Math.round((remNm / flight.groundSpeedKts) * 60);
+  }
+}
+
+export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 12): Promise<void> {
   const now = Date.now();
   const toQuery: TrackableAsset[] = [];
 
   for (const f of flights) {
     if (!/^[A-Z]{3}\d/.test(f.callsign)) continue;
     const cached = routeCache.get(f.callsign);
-    if (cached && now - cached.fetchedAtMs < ROUTE_CACHE_TTL_MS) {
-      f.origin = cached.origin;
-      f.destination = cached.destination;
-      continue;
+    if (cached) {
+      const ttl = cached.origin && cached.destination ? ROUTE_HIT_TTL_MS : ROUTE_MISS_TTL_MS;
+      if (now - cached.fetchedAtMs < ttl) {
+        applyRouteMetrics(f, cached);
+        continue;
+      }
     }
     if (toQuery.length < maxBatch) {
       toQuery.push(f);
@@ -208,62 +371,12 @@ export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 2
 
   if (toQuery.length === 0) return;
 
-  try {
-    const payload = {
-      planes: toQuery.map((f) => ({
-        callsign: f.callsign,
-        lat: Number(f.lat.toFixed(3)),
-        lng: Number(f.lon.toFixed(3)),
-      })),
-    };
-
-    const res = await fetchJson<
-      Array<{
-        callsign?: string;
-        _airports?: Array<{
-          icao?: string;
-          iata?: string;
-          name?: string;
-          lat?: number;
-          lon?: number;
-        }>;
-      }>
-    >(
-      'https://api.adsb.lol/api/0/routeset',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      },
-      4500,
-    );
-
-    if (Array.isArray(res)) {
-      const byCallsign = new Map<string, RouteCacheEntry>();
-      for (const item of res) {
-        if (!item?.callsign) continue;
-        const airports = item._airports || [];
-        const origin = airports.length >= 2 ? toAirportRef(airports[0]) : undefined;
-        const destination =
-          airports.length >= 2 ? toAirportRef(airports[airports.length - 1]) : undefined;
-        const entry: RouteCacheEntry = { origin, destination, fetchedAtMs: now };
-        routeCache.set(item.callsign.trim().toUpperCase(), entry);
-        byCallsign.set(item.callsign.trim().toUpperCase(), entry);
-      }
-
-      for (const f of toQuery) {
-        const entry = byCallsign.get(f.callsign);
-        if (entry) {
-          f.origin = entry.origin;
-          f.destination = entry.destination;
-        } else {
-          routeCache.set(f.callsign, { fetchedAtMs: now });
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('[aviation] routeset enrichment skipped:', (err as Error).message);
-  }
+  await Promise.allSettled(
+    toQuery.map(async (f) => {
+      const entry = await lookupFlightRoute(f.callsign);
+      applyRouteMetrics(f, entry);
+    }),
+  );
 }
 
 async function refreshAdsbCache(): Promise<void> {
