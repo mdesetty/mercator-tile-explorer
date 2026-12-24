@@ -522,7 +522,7 @@ export function MobileBottomSheet({
               </div>
 
               <div className="drawer-toggle-row">
-                <span className="control-label">Tile Z/X/Y + Traffic Labels</span>
+                <span className="control-label">Tile / Sector Labels</span>
                 <button
                   id="toggle-labels-btn"
                   type="button"

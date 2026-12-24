@@ -54,6 +54,7 @@ interface SavedPrefs {
   carriers?: string[];
   includeAll?: boolean;
   showGrid?: boolean;
+  showTileLabels?: boolean;
   showSigmets?: boolean;
   showRadar?: boolean;
   showAirports?: boolean;
@@ -83,7 +84,7 @@ export function App() {
   // Grid & aviation overlay toggles
   const [gridZoom, setGridZoom] = useState<number>(4);
   const [showGrid, setShowGrid] = useState<boolean>(initialPrefs.showGrid ?? true);
-  const [showTileLabels, setShowTileLabels] = useState<boolean>(true);
+  const [showTileLabels, setShowTileLabels] = useState<boolean>(initialPrefs.showTileLabels ?? false);
   const [showTileCard, setShowTileCard] = useState<boolean>(initialPrefs.showTileCard ?? false);
   const [showSigmets, setShowSigmets] = useState<boolean>(initialPrefs.showSigmets ?? true);
   const [showRadar, setShowRadar] = useState<boolean>(initialPrefs.showRadar ?? false);
@@ -163,6 +164,7 @@ export function App() {
         carriers: selectedCarriers,
         includeAll: includeAllCarriers,
         showGrid,
+        showTileLabels,
         showSigmets,
         showRadar,
         showAirports,
@@ -172,7 +174,7 @@ export function App() {
     } catch {
       // ignore storage quota errors
     }
-  }, [theme, selectedCarriers, includeAllCarriers, showGrid, showSigmets, showRadar, showAirports, showTileCard]);
+  }, [theme, selectedCarriers, includeAllCarriers, showGrid, showTileLabels, showSigmets, showRadar, showAirports, showTileCard]);
 
   // Load local Protomaps archives
   useEffect(() => {

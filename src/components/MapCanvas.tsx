@@ -284,12 +284,13 @@ function buildProtomapsStyle(
       }
     : EMPTY_FC;
 
-  const initialSelectedLabel: FeatureCollection = initialSelectedTile
-    ? {
-        type: 'FeatureCollection',
-        features: [tileToLabelFeature(initialSelectedTile)],
-      }
-    : EMPTY_FC;
+  const initialSelectedLabel: FeatureCollection =
+    initialSelectedTile && showTileLabels
+      ? {
+          type: 'FeatureCollection',
+          features: [tileToLabelFeature(initialSelectedTile)],
+        }
+      : EMPTY_FC;
 
   const radarLayer: LayerSpecification = {
     id: 'aviation-radar-layer',
@@ -1357,10 +1358,14 @@ export function MapCanvas({
       type: 'FeatureCollection',
       features: [tileToPolygonFeature(tile)],
     });
-    labelSrc.setData({
-      type: 'FeatureCollection',
-      features: [tileToLabelFeature(tile)],
-    });
+    labelSrc.setData(
+      showTileLabelsRef.current
+        ? {
+            type: 'FeatureCollection',
+            features: [tileToLabelFeature(tile)],
+          }
+        : EMPTY_FC,
+    );
   };
 
   // Initialize MapLibre on 3D Globe
@@ -1548,7 +1553,7 @@ export function MapCanvas({
     if (!selectedTileFilter) {
       clearMarker();
     }
-  }, [selectedTileFilter]);
+  }, [selectedTileFilter, showTileLabels]);
 
   // Continuous 60fps pulsating radar beacon animation around the selected aircraft
   useEffect(() => {
