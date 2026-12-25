@@ -393,6 +393,12 @@ app.get('/architecture.svg', (_req, res) => {
   res.sendFile(path.join(DOCS_DIR, 'architecture.svg'));
 });
 
+app.get('/architecture-diagnosis', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(DOCS_DIR, 'architecture-diagnosis.html'));
+});
+
 async function start(): Promise<void> {
   const httpServer = http.createServer(app);
 
