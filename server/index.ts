@@ -294,6 +294,8 @@ app.get('/api/aviation/route/:callsign', async (req, res) => {
     const lat = Number.parseFloat(String(req.query.lat ?? ''));
     const lon = Number.parseFloat(String(req.query.lon ?? ''));
     const hdg = Number.parseFloat(String(req.query.hdg ?? ''));
+    const alt = Number.parseFloat(String(req.query.alt ?? ''));
+    const vrate = Number.parseFloat(String(req.query.vrate ?? ''));
     const hasPosition = Number.isFinite(lat) && Number.isFinite(lon);
 
     if (hasPosition && origin && destination) {
@@ -303,6 +305,8 @@ app.get('/api/aviation/route/:callsign', async (req, res) => {
         Number.isFinite(hdg) ? hdg : NaN,
         origin,
         destination,
+        Number.isFinite(alt) ? alt : undefined,
+        Number.isFinite(vrate) ? vrate : undefined,
       );
       if (verified) {
         origin = verified.origin;
@@ -346,6 +350,12 @@ app.get('/api/aviation/radar/:z/:x/:y.png', async (req, res) => {
       return;
     }
     const { z, x, y } = req.params;
+    const zNum = Number.parseInt(z, 10);
+    // RainViewer free radar tiles cap at z7 (z8+ returns a "Zoom Level Not Supported" PNG)
+    if (!Number.isFinite(zNum) || zNum < 0 || zNum > 7) {
+      res.status(204).end();
+      return;
+    }
     const upstreamUrl = weather.radar.tileUrlTemplate
       .replace('{z}', encodeURIComponent(z))
       .replace('{x}', encodeURIComponent(x))

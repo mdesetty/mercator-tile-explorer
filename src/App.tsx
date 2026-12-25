@@ -324,6 +324,8 @@ export function App() {
         lat: selectedFlight.lat,
         lon: selectedFlight.lon,
         headingDeg: selectedFlight.headingDeg,
+        altitudeFt: selectedFlight.altitudeFt,
+        verticalRateFpm: selectedFlight.verticalRateFpm,
       },
       controller.signal,
     )

@@ -8,7 +8,7 @@ import type {
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { layers, namedFlavor } from '@protomaps/basemaps';
-import { buildGreatCircleArc, polygonCentroid, splitPolylineAtAntimeridian } from '../lib/geodesy';
+import { buildAnchoredRouteArcs, polygonCentroid, splitPolylineAtAntimeridian } from '../lib/geodesy';
 import {
   generateMercatorGridGeoJson,
   latLonToTile,
@@ -877,7 +877,7 @@ function buildProtomapsStyle(
         type: 'raster',
         tiles: [`${origin}/api/aviation/radar/{z}/{x}/{y}.png`],
         tileSize: 256,
-        maxzoom: 8,
+        maxzoom: 7,
       },
       [SOURCE_GRID_LINES]: { type: 'geojson', data: initialGrid.lines },
       [SOURCE_GRID_LABELS]: {
@@ -1200,23 +1200,18 @@ export function MapCanvas({
           // Simulator flights follow exact planned/rerouted waypoints directly
           pushSplitRoute(activeLines, f.routeWaypoints, routeProps);
         } else if (f.origin && f.destination) {
-          // Live ADS-B flights: anchor both legs directly through the aircraft's live position
-          // Solid arc (DEP -> aircraft) + dashed arc (aircraft -> ARR)
-          const flownArc = buildGreatCircleArc(
+          // Live ADS-B flights: smooth C1 spherical curve through the aircraft's live position
+          // Solid arc (DEP -> aircraft) + dashed arc (aircraft -> ARR) with zero sharp V-kinks
+          const { flown, remaining } = buildAnchoredRouteArcs(
             [f.origin.lon, f.origin.lat],
             [f.lon, f.lat],
-            28,
-          );
-          const remainingArc = buildGreatCircleArc(
-            [f.lon, f.lat],
             [f.destination.lon, f.destination.lat],
-            28,
           );
-          if (flownArc.length >= 2) {
-            pushSplitRoute(activeLines, flownArc, routeProps);
+          if (flown.length >= 2) {
+            pushSplitRoute(activeLines, flown, routeProps);
           }
-          if (remainingArc.length >= 2) {
-            pushSplitRoute(remainingLines, remainingArc, routeProps);
+          if (remaining.length >= 2) {
+            pushSplitRoute(remainingLines, remaining, routeProps);
           }
         } else if (f.trail && f.trail.length >= 2) {
           pushSplitRoute(activeLines, f.trail, routeProps);

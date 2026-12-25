@@ -179,6 +179,159 @@ export function buildGreatCircleArc(
 }
 
 /**
+ * Builds smooth, tangent-continuous (C¹) flown and remaining arcs from `origin` through
+ * `aircraft` to `destination` using a 3D spherical cosine-bell blend of the great-circle
+ * corridor. Eliminates sharp angular V-kinks on off-axis airways/approaches and avoids
+ * folded hairpins when an aircraft is briefly behind its departure airport on climbout.
+ */
+export function buildAnchoredRouteArcs(
+  origin: [number, number],
+  aircraft: [number, number],
+  destination: [number, number],
+): { flown: [number, number][]; remaining: [number, number][] } {
+  const [x1, y1, z1] = toUnitVec(origin[0], origin[1]);
+  const [x2, y2, z2] = toUnitVec(destination[0], destination[1]);
+  const [xa, ya, za] = toUnitVec(aircraft[0], aircraft[1]);
+
+  const dot = Math.max(-1, Math.min(1, x1 * x2 + y1 * y2 + z1 * z2));
+  const omega = Math.acos(dot);
+
+  if (omega < 1e-5 || Math.PI - omega < 1e-5) {
+    return {
+      flown: buildGreatCircleArc(origin, aircraft, 24),
+      remaining: buildGreatCircleArc(aircraft, destination, 24),
+    };
+  }
+
+  const sinOmega = Math.sin(omega);
+  const gcVec = (t: number): [number, number, number] => {
+    const a = Math.sin((1 - t) * omega) / sinOmega;
+    const b = Math.sin(t * omega) / sinOmega;
+    return [a * x1 + b * x2, a * y1 + b * y2, a * z1 + b * z2];
+  };
+
+  // Locate closest corridor parameter tRaw in [0, 1] along origin -> destination
+  let bestT = 0.5;
+  let bestDot = -2;
+  for (let i = 0; i <= 200; i++) {
+    const t = i / 200;
+    const [vx, vy, vz] = gcVec(t);
+    const d = vx * xa + vy * ya + vz * za;
+    if (d > bestDot) {
+      bestDot = d;
+      bestT = t;
+    }
+  }
+
+  let lo = Math.max(0, bestT - 0.01);
+  let hi = Math.min(1, bestT + 0.01);
+  for (let k = 0; k < 20; k++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    const p1 = gcVec(m1);
+    const p2 = gcVec(m2);
+    const d1 = p1[0] * xa + p1[1] * ya + p1[2] * za;
+    const d2 = p2[0] * xa + p2[1] * ya + p2[2] * za;
+    if (d1 < d2) lo = m1;
+    else hi = m2;
+  }
+
+  const tRaw = (lo + hi) / 2;
+
+  // Aircraft is behind departure (e.g., opposite-runway climbout): avoid folded hairpin
+  if (tRaw <= 0.003) {
+    return {
+      flown: [],
+      remaining: buildGreatCircleArc(aircraft, destination, 36),
+    };
+  }
+
+  // Aircraft is right at or past destination on final: avoid folded arrival hook
+  if (tRaw >= 0.997) {
+    return {
+      flown: buildGreatCircleArc(origin, aircraft, 36),
+      remaining: [],
+    };
+  }
+
+  const vStar = gcVec(tRaw);
+  const dx = xa - vStar[0];
+  const dy = ya - vStar[1];
+  const dz = za - vStar[2];
+
+  const sampleBlended = (t: number): [number, number] => {
+    if (Math.abs(t - tRaw) < 1e-12) {
+      return [aircraft[0], aircraft[1]];
+    }
+    const evalVec = (u: number): [number, number, number] => {
+      const [px, py, pz] = gcVec(u);
+      const w =
+        u <= tRaw
+          ? 0.5 * (1 - Math.cos(Math.PI * (u / tRaw)))
+          : 0.5 * (1 + Math.cos(Math.PI * ((u - tRaw) / (1 - tRaw))));
+      const qx = px + w * dx;
+      const qy = py + w * dy;
+      const qz = pz + w * dz;
+      const mag = Math.hypot(qx, qy, qz) || 1;
+      return [qx / mag, qy / mag, qz / mag];
+    };
+
+    let [x, y, z] = evalVec(t);
+    if (Math.hypot(x, y) < 1e-9) {
+      const nudged = t < 0.5 ? t + 1e-4 : t - 1e-4;
+      [x, y, z] = evalVec(nudged);
+    }
+    return [Math.atan2(y, x) * RAD_TO_DEG, Math.atan2(z, Math.hypot(x, y)) * RAD_TO_DEG];
+  };
+
+  const shortestDlon = (a: number, b: number): number => {
+    const raw = Math.abs(b - a);
+    return raw > 180 ? 360 - raw : raw;
+  };
+
+  const sampleSpan = (tStart: number, tEnd: number, baseSteps: number): [number, number][] => {
+    const pts: [number, number][] = [];
+    const subdivide = (
+      a: number,
+      pa: [number, number],
+      b: number,
+      pb: [number, number],
+      depth: number,
+    ) => {
+      if (depth < 6 && shortestDlon(pa[0], pb[0]) > 6) {
+        const m = (a + b) / 2;
+        const pm = sampleBlended(m);
+        subdivide(a, pa, m, pm, depth + 1);
+        subdivide(m, pm, b, pb, depth + 1);
+        return;
+      }
+      pts.push(pb);
+    };
+
+    let prevT = tStart;
+    let prevP = sampleBlended(tStart);
+    pts.push(prevP);
+    for (let i = 1; i <= baseSteps; i++) {
+      const currT = tStart + ((tEnd - tStart) * i) / baseSteps;
+      const currP = sampleBlended(currT);
+      subdivide(prevT, prevP, currT, currP, 0);
+      prevT = currT;
+      prevP = currP;
+    }
+    return pts;
+  };
+
+  const totalSteps = Math.max(48, Math.min(128, Math.ceil(omega * RAD_TO_DEG * 1.2)));
+  const flownSteps = Math.max(24, Math.round(totalSteps * tRaw));
+  const remSteps = Math.max(24, Math.round(totalSteps * (1 - tRaw)));
+
+  return {
+    flown: sampleSpan(0, tRaw, flownSteps),
+    remaining: sampleSpan(tRaw, 1, remSteps),
+  };
+}
+
+/**
  * Splits a `[lon, lat][]` polyline into clean GeoJSON LineString segments whenever it
  * crosses the ±180° antimeridian or the ±85.0511° Web Mercator polar cap boundary,
  * preventing MapLibre from drawing horizontal wrap-around streaks or polar rings.

@@ -129,6 +129,8 @@ export function validateAndOrientRoute(
   headingDeg: number,
   origin: AirportRef,
   destination: AirportRef,
+  altitudeFt?: number,
+  verticalRateFpm?: number,
 ): { origin: AirportRef; destination: AirportRef } | null {
   const legNm = haversineNm(origin.lat, origin.lon, destination.lat, destination.lon);
   if (legNm < 25) return null;
@@ -144,13 +146,40 @@ export function validateAndOrientRoute(
     return null;
   }
 
-  // Once clear of terminal maneuvering (30 NM), verify track aligns with destination or return leg
-  if (dOrig > 30 && dDest > 30 && Number.isFinite(headingDeg)) {
-    const brgToDest = bearingDeg(lat, lon, destination.lat, destination.lon);
-    const brgToOrig = bearingDeg(lat, lon, origin.lat, origin.lon);
-    const diffToDest = angleDiffDeg(headingDeg, brgToDest);
-    const diffToOrig = angleDiffDeg(headingDeg, brgToOrig);
+  const hasHeading = Number.isFinite(headingDeg);
+  const brgToDest = hasHeading ? bearingDeg(lat, lon, destination.lat, destination.lon) : NaN;
+  const brgToOrig = hasHeading ? bearingDeg(lat, lon, origin.lat, origin.lon) : NaN;
+  const diffToDest = hasHeading ? angleDiffDeg(headingDeg, brgToDest) : NaN;
+  const diffToOrig = hasHeading ? angleDiffDeg(headingDeg, brgToOrig) : NaN;
 
+  const hasAlt = typeof altitudeFt === 'number' && Number.isFinite(altitudeFt);
+  const hasVRate = typeof verticalRateFpm === 'number' && Number.isFinite(verticalRateFpm);
+
+  // Terminal area near claimed origin (<= 45 NM): detect descending arrivals tagged backwards
+  if (dOrig <= 45 && dDest > 60) {
+    if (hasAlt && altitudeFt < 20000 && hasVRate && verticalRateFpm <= -250) {
+      return { origin: destination, destination: origin };
+    }
+    if (dOrig > 12 && hasHeading && diffToOrig <= 55 && diffToDest > 95) {
+      if (hasVRate && verticalRateFpm >= 300) {
+        return null;
+      }
+      return { origin: destination, destination: origin };
+    }
+  }
+
+  // Terminal area near claimed destination (<= 45 NM): detect climbing departures tagged backwards
+  if (dDest <= 45 && dOrig > 60) {
+    if (hasAlt && altitudeFt < 20000 && hasVRate && verticalRateFpm >= 250) {
+      return { origin: destination, destination: origin };
+    }
+    if (dDest > 12 && hasHeading && diffToDest > 105 && diffToOrig <= 65) {
+      return { origin: destination, destination: origin };
+    }
+  }
+
+  // En-route (> 30 NM from both endpoints): verify track aligns with destination or return leg
+  if (dOrig > 30 && dDest > 30 && hasHeading) {
     if (diffToDest > 105 && diffToOrig <= 65) {
       return { origin: destination, destination: origin };
     }
@@ -179,8 +208,8 @@ function inferVehicleClass(carrierIcao: string, callsign: string): VehicleClass 
 }
 
 function inferPhase(altFt: number, vRate: number): FlightPhase {
-  if (vRate > 450 && altFt < 33000) return 'climb';
-  if (vRate < -450 && altFt < 33000) return 'descent';
+  if (vRate > 250 && altFt < 33000) return 'climb';
+  if (vRate < -250 && altFt < 33000) return 'descent';
   return 'cruise';
 }
 
@@ -409,6 +438,8 @@ function applyRouteMetrics(flight: TrackableAsset, entry: RouteCacheEntry): void
     flight.headingDeg,
     entry.origin,
     entry.destination,
+    flight.altitudeFt,
+    flight.verticalRateFpm,
   );
   if (!verified) {
     // Reject stale/mismatched static callsign route so we never plot a detached line

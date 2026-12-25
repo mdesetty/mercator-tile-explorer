@@ -278,7 +278,13 @@ export interface FlightRouteLookupResponse {
 
 export async function fetchFlightRoute(
   callsign: string,
-  pos?: { lat: number; lon: number; headingDeg: number },
+  pos?: {
+    lat: number;
+    lon: number;
+    headingDeg: number;
+    altitudeFt?: number;
+    verticalRateFpm?: number;
+  },
   signal?: AbortSignal,
 ): Promise<FlightRouteLookupResponse | null> {
   try {
@@ -287,6 +293,12 @@ export async function fetchFlightRoute(
       params.set('lat', pos.lat.toFixed(4));
       params.set('lon', pos.lon.toFixed(4));
       params.set('hdg', String(Math.round(pos.headingDeg)));
+      if (typeof pos.altitudeFt === 'number' && Number.isFinite(pos.altitudeFt)) {
+        params.set('alt', String(Math.round(pos.altitudeFt)));
+      }
+      if (typeof pos.verticalRateFpm === 'number' && Number.isFinite(pos.verticalRateFpm)) {
+        params.set('vrate', String(Math.round(pos.verticalRateFpm)));
+      }
     }
     const qs = params.toString();
     const res = await fetch(
