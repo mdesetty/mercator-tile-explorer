@@ -1,4 +1,4 @@
-# AeroDispatch — 3D Globe Flight Dispatcher & Web Mercator Tracker
+# AeroDispatch — 3D Globe Flight Dispatcher & Tracker
 
 Commercial airline flight dispatcher workspace built on **MapLibre GL JS (3D Globe ↔ 2D Tactical Map)** with an embedded **local Protomaps PMTiles basemap service**, live free ADS-B & aviation weather feeds, structured voice commands, and an interactive dispatch scenario simulator. Architected on a vehicle-agnostic `TrackableAsset` model (`commercial | charter | cargo | uav`) for future charter and drone/cargo fleet expansion.
 
