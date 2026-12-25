@@ -1,0 +1,315 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "AeroDispatch System Architecture",
+    "locale": "en",
+    "output": "docs/architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/mdesetty/mercator-tile-explorer.git",
+      "provider": "github",
+      "revision": "0b070f13328beafdc5c69cdb73b7a11491fb4fd8"
+    },
+    "legend": {
+      "entries": {
+        "database": {
+          "label": "Local Storage"
+        }
+      }
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "ui-shell",
+      "type": "frontend",
+      "label": "Dispatch UI & Voice",
+      "sublabel": "Desktop rail, mobile sheet & Web Speech",
+      "explanation": "Orchestrates carrier/cell filtering, flight selection, voice command parsing, persisted layer preferences, and desktop rail vs. 3-detent mobile bottom sheet.",
+      "sources": [
+        { "path": "src/App.tsx", "line": 74, "end_line": 140, "label": "App state & polling" },
+        { "path": "src/components/MobileBottomSheet.tsx", "line": 79, "end_line": 130, "label": "3-detent mobile sheet" },
+        { "path": "src/lib/voiceCommands.ts", "line": 50, "end_line": 105, "label": "Voice dispatch parser" }
+      ]
+    },
+    {
+      "id": "map-engine",
+      "type": "frontend",
+      "label": "3D Globe & 2D Map",
+      "sublabel": "MapLibre GL v6, sector grid & beacon",
+      "explanation": "Renders Protomaps vector basemaps with smooth 3D globe-to-2D Mercator transition, Web Mercator sector grid with traffic/hazard heat, 60fps selected beacon, SIGMETs, METARs, and z<=7 radar.",
+      "sources": [
+        { "path": "src/components/MapCanvas.tsx", "line": 108, "end_line": 124, "label": "Globe-to-2D projection" },
+        { "path": "src/components/MapCanvas.tsx", "line": 259, "end_line": 330, "label": "Protomaps style & layers" },
+        { "path": "src/components/MapCanvas.tsx", "line": 923, "end_line": 985, "label": "MapCanvas component" }
+      ]
+    },
+    {
+      "id": "sim-geodesy",
+      "type": "frontend",
+      "label": "Geodesy & Simulator",
+      "sublabel": "C1 spherical arcs, dead-reckoning & scenarios",
+      "explanation": "Computes C1 smooth 3D spherical route arcs with antimeridian and polar-cap splitting, 60fps dead-reckoning interpolation, and convective reroute / holding-fuel diversion scenarios.",
+      "sources": [
+        { "path": "src/lib/geodesy.ts", "line": 187, "end_line": 338, "label": "C1 anchored route arcs" },
+        { "path": "src/lib/geodesy.ts", "line": 339, "end_line": 438, "label": "Antimeridian & polar split" },
+        { "path": "src/lib/simulator.ts", "line": 344, "end_line": 440, "label": "Scenario simulator state" }
+      ]
+    },
+    {
+      "id": "express-api",
+      "type": "backend",
+      "label": "Express API & SPA Host",
+      "sublabel": "REST endpoints, worker & Vite/dist SPA",
+      "explanation": "Serves the compiled React SPA in production (or Vite middleware in dev), MapLibre v6 Web Worker, local basemap endpoints, aviation REST APIs, and z<=7 capped radar proxy.",
+      "sources": [
+        { "path": "server/index.ts", "line": 32, "end_line": 92, "label": "Express app & worker route" },
+        { "path": "server/index.ts", "line": 345, "end_line": 414, "label": "Radar cap & SPA host" }
+      ]
+    },
+    {
+      "id": "pmtiles-svc",
+      "type": "backend",
+      "label": "Protomaps Service",
+      "sublabel": "TileJSON 3.0, MVT tiles & glyph cache",
+      "explanation": "Reads vector tiles via byte-range I/O from local .pmtiles archives, emits TileJSON metadata, serves local v4 sprites, and caches non-Latin Noto Sans glyph PBFs on demand.",
+      "sources": [
+        { "path": "server/pmtilesService.ts", "line": 123, "end_line": 195, "label": "LocalProtomapsService" },
+        { "path": "server/index.ts", "line": 108, "end_line": 223, "label": "Tile, sprite & glyph routes" }
+      ]
+    },
+    {
+      "id": "aviation-svc",
+      "type": "backend",
+      "label": "Aviation Aggregator",
+      "sublabel": "10s ADS-B cache, route validator & 3m wx",
+      "explanation": "Polls 7 global ADS-B corridors every 10s, validates O/D routes against aircraft position, heading, and terminal climb/descent rate, and caches METAR/SIGMET/RainViewer metadata for 3 minutes.",
+      "sources": [
+        { "path": "server/aviationService.ts", "line": 126, "end_line": 193, "label": "Route geospatial validator" },
+        { "path": "server/aviationService.ts", "line": 496, "end_line": 572, "label": "10s ADS-B corridor poll" },
+        { "path": "server/aviationService.ts", "line": 632, "end_line": 710, "label": "3m aviation weather fetch" }
+      ]
+    },
+    {
+      "id": "geocode-svc",
+      "type": "backend",
+      "label": "Geocoder Service",
+      "sublabel": "Offline world cities + Nominatim",
+      "explanation": "Resolves forward place searches, coordinates, and reverse lat/lon lookups using a bundled world cities dataset with OpenStreetMap Nominatim online enrichment.",
+      "sources": [
+        { "path": "server/geocoder.ts", "line": 173, "end_line": 268, "label": "forwardGeocode" },
+        { "path": "server/geocoder.ts", "line": 269, "end_line": 318, "label": "reverseGeocode" }
+      ]
+    },
+    {
+      "id": "local-assets",
+      "type": "database",
+      "label": "Local Map Assets",
+      "sublabel": "world-z6.pmtiles (43 MB), sprites & glyphs",
+      "explanation": "On-disk PMTiles vector basemap archive plus local Protomaps v4 sprites and Noto Sans Regular/Medium/Italic PBF glyph ranges.",
+      "sources": [
+        { "path": "server/pmtilesService.ts", "line": 40, "end_line": 105, "label": "NodeFileSource range reader" },
+        { "path": "server/index.ts", "line": 19, "end_line": 20, "label": "TILES_DIR & ASSETS_DIR" }
+      ]
+    },
+    {
+      "id": "adsb-feed",
+      "type": "external",
+      "label": "adsb.lol API",
+      "sublabel": "7 global live ADS-B corridors",
+      "sources": [
+        { "path": "server/aviationService.ts", "line": 20, "end_line": 55, "label": "ADSB_CORRIDORS config" }
+      ]
+    },
+    {
+      "id": "route-feeds",
+      "type": "external",
+      "label": "adsbdb & hexdb",
+      "sublabel": "Callsign origin/destination lookup",
+      "sources": [
+        { "path": "server/aviationService.ts", "line": 315, "end_line": 425, "label": "lookupFlightRoute" }
+      ]
+    },
+    {
+      "id": "wx-feeds",
+      "type": "external",
+      "label": "AviationWx & RainViewer",
+      "sublabel": "METARs, global SIGMETs & z<=7 radar",
+      "sources": [
+        { "path": "server/aviationService.ts", "line": 632, "end_line": 777, "label": "fetchLiveWeather" },
+        { "path": "server/index.ts", "line": 345, "end_line": 380, "label": "RainViewer z<=7 proxy" }
+      ]
+    },
+    {
+      "id": "nominatim",
+      "type": "external",
+      "label": "OSM Nominatim",
+      "sublabel": "Online forward/reverse geocoding",
+      "sources": [
+        { "path": "server/geocoder.ts", "line": 152, "end_line": 225, "label": "Nominatim API query" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Browser Client (React 19 + MapLibre GL v6)",
+      "wraps": ["ui-shell", "map-engine", "sim-geodesy"]
+    },
+    {
+      "kind": "region",
+      "label": "Unified Node.js 22 Server (Google Cloud Run)",
+      "wraps": ["express-api", "pmtiles-svc", "aviation-svc", "geocode-svc", "local-assets"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ui-to-map",
+      "from": "ui-shell",
+      "to": "map-engine",
+      "label": "Focus, cell filter & layers",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-to-sim",
+      "from": "ui-shell",
+      "to": "sim-geodesy",
+      "label": "Scenario & reroute actions"
+    },
+    {
+      "id": "sim-to-map",
+      "from": "sim-geodesy",
+      "to": "map-engine",
+      "label": "C1 arcs & 60fps positions"
+    },
+    {
+      "id": "ui-to-api",
+      "from": "ui-shell",
+      "to": "express-api",
+      "label": "Flights, routes & geocode",
+      "variant": "emphasis",
+      "citations": [
+        { "path": "src/App.tsx", "line": 74, "end_line": 140, "label": "Client API orchestration" }
+      ]
+    },
+    {
+      "id": "map-to-api",
+      "from": "map-engine",
+      "to": "express-api",
+      "label": "MVT tiles, fonts & z<=7 radar",
+      "variant": "emphasis",
+      "citations": [
+        { "path": "server/index.ts", "line": 108, "end_line": 223, "label": "Basemap asset routes" },
+        { "path": "server/index.ts", "line": 345, "end_line": 380, "label": "Radar tile proxy" }
+      ]
+    },
+    {
+      "id": "api-to-pmtiles",
+      "from": "express-api",
+      "to": "pmtiles-svc",
+      "label": "/tiles/* & /basemap-assets/*",
+      "variant": "emphasis",
+      "citations": [
+        { "path": "server/index.ts", "line": 108, "end_line": 164, "label": "PMTiles HTTP routes" }
+      ]
+    },
+    {
+      "id": "api-to-aviation",
+      "from": "express-api",
+      "to": "aviation-svc",
+      "label": "/api/aviation/*",
+      "variant": "emphasis",
+      "citations": [
+        { "path": "server/index.ts", "line": 263, "end_line": 342, "label": "Aviation REST routes" }
+      ]
+    },
+    {
+      "id": "api-to-geocode",
+      "from": "express-api",
+      "to": "geocode-svc",
+      "label": "/api/geocode & /api/reverse",
+      "citations": [
+        { "path": "server/index.ts", "line": 226, "end_line": 260, "label": "Geocode REST routes" }
+      ]
+    },
+    {
+      "id": "pmtiles-to-assets",
+      "from": "pmtiles-svc",
+      "to": "local-assets",
+      "label": "Byte-range reads & glyph cache",
+      "variant": "emphasis",
+      "citations": [
+        { "path": "server/pmtilesService.ts", "line": 40, "end_line": 105, "label": "NodeFileSource I/O" }
+      ]
+    },
+    {
+      "id": "aviation-to-adsb",
+      "from": "aviation-svc",
+      "to": "adsb-feed",
+      "label": "10s corridor poll",
+      "variant": "emphasis",
+      "citations": [
+        { "path": "server/aviationService.ts", "line": 496, "end_line": 572, "label": "refreshAdsbCache" }
+      ]
+    },
+    {
+      "id": "aviation-to-routes",
+      "from": "aviation-svc",
+      "to": "route-feeds",
+      "label": "On-demand route lookup",
+      "variant": "dashed",
+      "citations": [
+        { "path": "server/aviationService.ts", "line": 315, "end_line": 425, "label": "lookupFlightRoute" }
+      ]
+    },
+    {
+      "id": "aviation-to-wx",
+      "from": "aviation-svc",
+      "to": "wx-feeds",
+      "label": "3m wx & z<=7 radar tiles",
+      "variant": "dashed",
+      "citations": [
+        { "path": "server/aviationService.ts", "line": 632, "end_line": 777, "label": "fetchLiveWeather" }
+      ]
+    },
+    {
+      "id": "geocode-to-nominatim",
+      "from": "geocode-svc",
+      "to": "nominatim",
+      "label": "Online fallback",
+      "variant": "dashed",
+      "citations": [
+        { "path": "server/geocoder.ts", "line": 152, "end_line": 225, "label": "Nominatim fetch" }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Local-first basemap & projection",
+      "items": [
+        "Bundles world-z6.pmtiles (43 MB) plus local sprites and Noto Sans glyphs inside the Express server.",
+        "MapLibre GL v6 morphs smoothly between 3D Globe and 2D Web Mercator with a configurable traffic/hazard sector grid."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Live ADS-B & verified routes",
+      "items": [
+        "Polls 7 global adsb.lol corridors every 10s with 60fps client-side dead-reckoning interpolation.",
+        "Validates adsbdb/hexdb callsign routes against position, heading, and terminal climb/descent rate before plotting C1 spherical arcs with antimeridian and polar-cap splitting."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Weather, radar & simulator",
+      "items": [
+        "Caches aviationweather.gov METARs and global SIGMETs for 3 minutes and caps RainViewer precipitation radar at z<=7 on both client and proxy.",
+        "Runs an offline client-side scenario simulator for convective reroutes and holding-fuel diversions."
+      ]
+    }
+  ]
+}

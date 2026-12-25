@@ -7,7 +7,7 @@ Commercial airline flight dispatcher workspace built on **MapLibre GL JS (3D Glo
 - **3D Globe ↔ 2D Tactical Map Choreography**: Launches on a Dark Tactical 3D Globe (`Protomaps Dark` default, `Light / Grey / White` 1 click away). Selecting a flight, airport, city, or tile spins the 3D globe to the target, highlights its Web Mercator sector tile in blue, and smoothly unwraps into a flat 2D tactical map.
 - **Dual-Purpose Web Mercator Sector Grid**: Configurable grey Web Mercator grid (`Z2–Z10`, default `Z4`) displaying live aircraft traffic counts (`4/4/5 · 29✈`) and amber/red hazard heat shading when SIGMETs or alerted flights intersect a sector.
 - **Live Free Aviation Feeds** (zero API keys required):
-  - **Live ADS-B (`api.adsb.lol`)**: Server-polled & cached across 7 global corridors every 10s with 60fps client-side dead-reckoning interpolation and `routeset` origin → destination great-circle arcs.
+  - **Live ADS-B (`api.adsb.lol`)**: Server-polled & cached across 7 global corridors every 10s with 60fps client-side dead-reckoning interpolation and `adsbdb.com` / `hexdb.io` verified origin → destination spherical arcs.
   - **AviationWeather.gov**: Live global International SIGMET hazard polygons (`TS`, `TURB`, `ICE`, `ASH`) and airport METAR flight-category dots (`VFR / MVFR / IFR / LIFR`).
   - **RainViewer**: Toggleable live global precipitation radar raster overlay.
 - **Interactive Scenario Simulator Mode** (`Play/Pause` + `1x / 5x / 20x` speed):
@@ -15,6 +15,15 @@ Commercial airline flight dispatcher workspace built on **MapLibre GL JS (3D Glo
   2. **Holding Pattern & Fuel-Alert Escalation**: Hub ground stop stacking inbound arrivals into animated holding loops with fuel countdowns (`Advisory → Minimum Fuel`) and 1-click **Divert** with ranked suitable alternates (runway length, distance, METAR category).
 - **Voice-First Dispatch Commands**: Speak or type callsigns (*"Focus UAL 418"*), airports (*"Show KJFK"*), carrier filters (*"Filter Delta"*), alert views (*"Show alerts"*), overlay toggles (*"Show radar"*, *"Hide SIGMETs"*), simulator actions (*"Reroute"*, *"Divert"*), or *"Return to globe"*.
 - **Embedded Local Protomaps Service**: Serves bundled `tiles/world-z6.pmtiles`, local sprites, and Noto Sans glyph PBFs from the same Node.js + Express server. Drop any regional `.pmtiles` archive into `tiles/` or run `npm run extract-region`.
+
+## Architecture
+
+Generated and validated with [Archify](https://github.com/tt-a1i/archify) against the codebase (36 verified source references):
+
+![AeroDispatch System Architecture](docs/architecture.svg)
+
+- **Interactive Viewer (Live)**: [Open `/architecture`](https://mercator-tile-explorer-566167433175.us-east1.run.app/architecture) — supports dark/light themes, node search, route tracing, source-code links, and SVG/PNG/Excalidraw export.
+- **Repository Sources**: [docs/architecture.html](docs/architecture.html) · [docs/architecture.json](docs/architecture.json) · [docs/architecture.svg](docs/architecture.svg)
 
 ## Quick Start
 

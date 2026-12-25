@@ -26,6 +26,7 @@ const MAPLIBRE_WORKER_PATH = path.join(
   'maplibre-gl-worker.mjs',
 );
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
+const DOCS_DIR = path.join(ROOT_DIR, 'docs');
 const IS_PROD = process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT || 5173);
 
@@ -377,6 +378,19 @@ app.get('/api/aviation/radar/:z/:x/:y.png', async (req, res) => {
   } catch {
     res.status(204).end();
   }
+});
+
+// Serve interactive Archify system architecture diagram & static SVG
+app.get('/architecture', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(DOCS_DIR, 'architecture.html'));
+});
+
+app.get('/architecture.svg', (_req, res) => {
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(DOCS_DIR, 'architecture.svg'));
 });
 
 async function start(): Promise<void> {
