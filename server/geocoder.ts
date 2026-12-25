@@ -1,5 +1,5 @@
-import { findAirportByCode } from './airports.js';
-import { WORLD_PLACES, type OfflinePlace } from './worldCities.js';
+import { findAirportByCode } from '../shared/airports.js';
+import { WORLD_PLACES, type OfflinePlace } from '../shared/worldCities.js';
 
 export interface GeocodeResult {
   name: string;
@@ -170,11 +170,57 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 4000): Promise<unkn
   }
 }
 
+interface RawNominatimItem {
+  name?: string;
+  display_name?: string;
+  lat: string;
+  lon: string;
+  type?: string;
+  addresstype?: string;
+  boundingbox?: [string, string, string, string];
+  address?: Record<string, string>;
+}
+
+function parseBoundingBox(
+  bbox?: [string, string, string, string],
+): [number, number, number, number] | undefined {
+  if (!bbox || bbox.length !== 4) return undefined;
+  const south = Number.parseFloat(bbox[0]);
+  const north = Number.parseFloat(bbox[1]);
+  const west = Number.parseFloat(bbox[2]);
+  const east = Number.parseFloat(bbox[3]);
+  return [south, north, west, east].every((n) => !Number.isNaN(n))
+    ? [west, south, east, north]
+    : undefined;
+}
+
+function mapNominatimItem(item: RawNominatimItem, fallbackName: string): GeocodeResult {
+  const address = item.address || {};
+  const name =
+    item.name ||
+    address.city ||
+    address.town ||
+    address.village ||
+    address.state ||
+    address.country ||
+    (item.display_name ? item.display_name.split(',')[0] : fallbackName);
+  return {
+    name,
+    displayName: item.display_name || name,
+    country: address.country,
+    region: address.state || address.region || address.county,
+    lat: Number.parseFloat(item.lat),
+    lon: Number.parseFloat(item.lon),
+    boundingBox: parseBoundingBox(item.boundingbox),
+    type: item.addresstype || item.type || 'place',
+    source: 'nominatim',
+  };
+}
+
 export async function forwardGeocode(query: string, limit = 6): Promise<GeocodeResult[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  // Support direct ICAO/IATA airport code lookup (e.g. KJFK, LHR, HND)
   const airport = findAirportByCode(trimmed);
   if (airport) {
     return [
@@ -190,11 +236,9 @@ export async function forwardGeocode(query: string, limit = 6): Promise<GeocodeR
     ];
   }
 
-  // Support direct "lat, lon" input
   const coords = parseCoordinateQuery(trimmed);
   if (coords) {
-    const reversed = await reverseGeocode(coords.lat, coords.lon);
-    return [reversed];
+    return [await reverseGeocode(coords.lat, coords.lon)];
   }
 
   const cacheKey = `${normalize(trimmed)}|${limit}`;
@@ -203,55 +247,9 @@ export async function forwardGeocode(query: string, limit = 6): Promise<GeocodeR
 
   try {
     const url = `${NOMINATIM_BASE}/search?q=${encodeURIComponent(trimmed)}&format=jsonv2&addressdetails=1&limit=${limit}`;
-    const raw = (await fetchJsonWithTimeout(url, 4000)) as Array<{
-      name?: string;
-      display_name?: string;
-      lat: string;
-      lon: string;
-      type?: string;
-      addresstype?: string;
-      boundingbox?: [string, string, string, string];
-      address?: Record<string, string>;
-    }>;
-
+    const raw = (await fetchJsonWithTimeout(url, 4000)) as RawNominatimItem[];
     if (Array.isArray(raw) && raw.length > 0) {
-      const results: GeocodeResult[] = raw.map((item) => {
-        const lat = Number.parseFloat(item.lat);
-        const lon = Number.parseFloat(item.lon);
-        const address = item.address || {};
-        const name =
-          item.name ||
-          address.city ||
-          address.town ||
-          address.village ||
-          address.state ||
-          address.country ||
-          (item.display_name ? item.display_name.split(',')[0] : trimmed);
-
-        let boundingBox: [number, number, number, number] | undefined;
-        if (item.boundingbox && item.boundingbox.length === 4) {
-          const south = Number.parseFloat(item.boundingbox[0]);
-          const north = Number.parseFloat(item.boundingbox[1]);
-          const west = Number.parseFloat(item.boundingbox[2]);
-          const east = Number.parseFloat(item.boundingbox[3]);
-          if ([south, north, west, east].every((n) => !Number.isNaN(n))) {
-            boundingBox = [west, south, east, north];
-          }
-        }
-
-        return {
-          name,
-          displayName: item.display_name || name,
-          country: address.country,
-          region: address.state || address.region || address.county,
-          lat,
-          lon,
-          boundingBox,
-          type: item.addresstype || item.type || 'place',
-          source: 'nominatim',
-        };
-      });
-
+      const results = raw.map((item) => mapNominatimItem(item, trimmed));
       forwardCache.set(cacheKey, results);
       return results;
     }

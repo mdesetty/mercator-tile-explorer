@@ -19,57 +19,28 @@ import {
 import { SearchBar } from './components/SearchBar';
 import { TileInspector } from './components/TileInspector';
 import {
-  fetchAviationWeather,
-  fetchFlightRoute,
-  fetchLiveFlights,
   fetchTilesets,
-  geocodeLocation,
   reverseGeocodePoint,
   type GeocodeResult,
   type TilesetSummary,
 } from './lib/api';
-import { deadReckonLiveFlights, distanceNm } from './lib/geodesy';
+import { runDispatchCommand } from './lib/dispatchCommandRunner';
 import { latLonToTile, tileToCenter, type TileCoord } from './lib/mercator';
+import { loadPrefs, savePrefs } from './lib/prefs';
 import {
   applyDiversion,
   applySuggestedReroute,
   createSimulatorState,
-  stepSimulatorState,
-  type SimulatorState,
 } from './lib/simulator';
+import { useAviationFeeds, useRouteEnrichment } from './lib/useAviationFeeds';
+import { useDispatchSimulator } from './lib/useDispatchSimulator';
 import { useIsMobile } from './lib/useIsMobile';
-import { parseDispatchCommand } from './lib/voiceCommands';
 import type {
   AirportStation,
-  AviationWeatherPayload,
   OpsMode,
   SimulatorScenarioId,
   TrackableAsset,
 } from './types/dispatch';
-
-const PREFS_KEY = 'aerodispatch.prefs.v1';
-
-interface SavedPrefs {
-  theme?: BasemapTheme;
-  carriers?: string[];
-  includeAll?: boolean;
-  showGrid?: boolean;
-  showTileLabels?: boolean;
-  showSigmets?: boolean;
-  showRadar?: boolean;
-  showAirports?: boolean;
-  showTileCard?: boolean;
-}
-
-function loadPrefs(): SavedPrefs {
-  try {
-    const raw = window.localStorage.getItem(PREFS_KEY);
-    if (!raw) return {};
-    return JSON.parse(raw) as SavedPrefs;
-  } catch {
-    return {};
-  }
-}
 
 export function App() {
   const initialPrefs = useMemo(() => loadPrefs(), []);
@@ -101,27 +72,27 @@ export function App() {
   );
   const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
 
-  // Live ADS-B + Aviation Weather state
-  const [rawLiveFlights, setRawLiveFlights] = useState<TrackableAsset[]>([]);
-  const [liveFlightsRendered, setLiveFlightsRendered] = useState<TrackableAsset[]>([]);
-  const [liveTotalTracked, setLiveTotalTracked] = useState<number>(0);
-  const [liveUpstreamNote, setLiveUpstreamNote] = useState<string | undefined>(
-    'Connecting to live adsb.lol corridors…',
-  );
-  const [liveWeather, setLiveWeather] = useState<AviationWeatherPayload>({
-    updatedAtMs: 0,
-    airports: [],
-    sigmets: [],
-    radar: null,
-  });
+  // Live ADS-B + Aviation Weather feeds
+  const {
+    liveFlightsRendered,
+    liveTotalTracked,
+    liveUpstreamNote,
+    liveWeather,
+    setRawLiveFlights,
+    setLiveFlightsRendered,
+  } = useAviationFeeds(opsMode, selectedCarriers, includeAllCarriers);
 
-  // Scenario Simulator state
-  const [scenarioId, setScenarioId] = useState<SimulatorScenarioId>('convective-storm');
-  const [simPlaying, setSimPlaying] = useState<boolean>(true);
-  const [simSpeed, setSimSpeed] = useState<1 | 5 | 20>(5);
-  const [simState, setSimState] = useState<SimulatorState>(() =>
-    createSimulatorState('convective-storm'),
-  );
+  // Scenario Simulator state & physics loop
+  const {
+    scenarioId,
+    setScenarioId,
+    simPlaying,
+    setSimPlaying,
+    simSpeed,
+    setSimSpeed,
+    simState,
+    setSimState,
+  } = useDispatchSimulator(opsMode);
 
   const isMobile = useIsMobile(860);
   const [mobileSheetView, setMobileSheetView] = useState<MobileSheetView>('queue');
@@ -158,22 +129,17 @@ export function App() {
 
   // Persist user desk preferences in localStorage
   useEffect(() => {
-    try {
-      const payload: SavedPrefs = {
-        theme,
-        carriers: selectedCarriers,
-        includeAll: includeAllCarriers,
-        showGrid,
-        showTileLabels,
-        showSigmets,
-        showRadar,
-        showAirports,
-        showTileCard,
-      };
-      window.localStorage.setItem(PREFS_KEY, JSON.stringify(payload));
-    } catch {
-      // ignore storage quota errors
-    }
+    savePrefs({
+      theme,
+      carriers: selectedCarriers,
+      includeAll: includeAllCarriers,
+      showGrid,
+      showTileLabels,
+      showSigmets,
+      showRadar,
+      showAirports,
+      showTileCard,
+    });
   }, [theme, selectedCarriers, includeAllCarriers, showGrid, showTileLabels, showSigmets, showRadar, showAirports, showTileCard]);
 
   // Load local Protomaps archives
@@ -193,76 +159,6 @@ export function App() {
       mounted = false;
     };
   }, [activeTilesetId]);
-
-  // Poll live Aviation Weather (METARs, SIGMETs, RainViewer radar) every 3 minutes
-  useEffect(() => {
-    let mounted = true;
-    const load = () => {
-      fetchAviationWeather()
-        .then((data) => {
-          if (mounted) setLiveWeather(data);
-        })
-        .catch(() => {});
-    };
-    load();
-    const timer = window.setInterval(load, 180_000);
-    return () => {
-      mounted = false;
-      window.clearInterval(timer);
-    };
-  }, []);
-
-  // Poll live ADS-B flights every 10s when in Live mode
-  useEffect(() => {
-    if (opsMode !== 'live') return;
-    let mounted = true;
-    let controller = new AbortController();
-
-    const poll = async () => {
-      controller.abort();
-      controller = new AbortController();
-      try {
-        const res = await fetchLiveFlights(selectedCarriers, includeAllCarriers, controller.signal);
-        if (!mounted) return;
-        setRawLiveFlights(res.flights);
-        setLiveFlightsRendered(res.flights);
-        setLiveTotalTracked(res.totalTracked);
-        setLiveUpstreamNote(res.upstreamNote);
-      } catch (err) {
-        if ((err as Error).name !== 'AbortError' && mounted) {
-          setLiveUpstreamNote('Live ADS-B feed temporarily unreachable — switch to Simulator');
-        }
-      }
-    };
-
-    void poll();
-    const interval = window.setInterval(() => void poll(), 10_000);
-    return () => {
-      mounted = false;
-      controller.abort();
-      window.clearInterval(interval);
-    };
-  }, [opsMode, selectedCarriers, includeAllCarriers]);
-
-  // Smooth dead-reckoning interpolation between live 10s ADS-B polls
-  useEffect(() => {
-    if (opsMode !== 'live' || rawLiveFlights.length === 0) return;
-    const interval = window.setInterval(() => {
-      setLiveFlightsRendered(deadReckonLiveFlights(rawLiveFlights, Date.now()));
-    }, 350);
-    return () => window.clearInterval(interval);
-  }, [opsMode, rawLiveFlights]);
-
-  // Scenario Simulator physics loop
-  useEffect(() => {
-    if (opsMode !== 'simulator' || !simPlaying) return;
-    const tickMs = 250;
-    const interval = window.setInterval(() => {
-      const simDeltaSec = (tickMs / 1000) * simSpeed * 2.4;
-      setSimState((prev) => stepSimulatorState(prev, simDeltaSec));
-    }, tickMs);
-    return () => window.clearInterval(interval);
-  }, [opsMode, simPlaying, simSpeed]);
 
   // Compute active flights, SIGMETs, and airports for current mode
   const activeFlights = useMemo<TrackableAsset[]>(() => {
@@ -302,62 +198,7 @@ export function App() {
     );
   }, [visibleFlights, activeFlights, selectedFlightId]);
 
-  // On-demand origin/destination route enrichment when selecting any live flight
-  const fetchedRouteCallsignsRef = useRef(new Set<string>());
-  useEffect(() => {
-    if (
-      opsMode !== 'live' ||
-      !selectedFlight ||
-      (selectedFlight.origin && selectedFlight.destination)
-    ) {
-      return;
-    }
-
-    const callsign = selectedFlight.callsign;
-    if (fetchedRouteCallsignsRef.current.has(callsign)) return;
-    fetchedRouteCallsignsRef.current.add(callsign);
-
-    const controller = new AbortController();
-    fetchFlightRoute(
-      callsign,
-      {
-        lat: selectedFlight.lat,
-        lon: selectedFlight.lon,
-        headingDeg: selectedFlight.headingDeg,
-        altitudeFt: selectedFlight.altitudeFt,
-        verticalRateFpm: selectedFlight.verticalRateFpm,
-      },
-      controller.signal,
-    )
-      .then((route) => {
-        if (controller.signal.aborted || !route?.origin || !route?.destination) return;
-        const orig = route.origin;
-        const dest = route.destination;
-        const patch = (list: TrackableAsset[]) =>
-          list.map((f) => {
-            if (f.callsign !== callsign) return f;
-            const remNm = Math.round(distanceNm(f.lat, f.lon, dest.lat, dest.lon));
-            const etaMinutes =
-              f.groundSpeedKts > 60 ? Math.round((remNm / f.groundSpeedKts) * 60) : undefined;
-            return {
-              ...f,
-              origin: orig,
-              destination: dest,
-              carrierName:
-                route.carrierName && f.carrierName === f.carrierIcao
-                  ? route.carrierName
-                  : f.carrierName,
-              remainingNm: remNm,
-              etaMinutes,
-            };
-          });
-        setRawLiveFlights(patch);
-        setLiveFlightsRendered(patch);
-      })
-      .catch(() => {});
-
-    return () => controller.abort();
-  }, [opsMode, selectedFlight]);
+  useRouteEnrichment(opsMode, selectedFlight, setRawLiveFlights, setLiveFlightsRendered);
 
   // Select a flight -> stay smoothly in 2D if already in 2D; only transition from 3D when on globe or replaying
   const handleSelectFlight = useCallback(
@@ -547,88 +388,28 @@ export function App() {
 
   // Structured voice & command bar execution
   const handleSubmitCommand = useCallback(
-    async (rawText: string) => {
-      setErrorMessage(null);
-      const intent = parseDispatchCommand(rawText, activeFlights);
-
-      switch (intent.type) {
-        case 'focus-flight':
-          flashCommandFeedback(intent.summary);
-          handleSelectFlight(intent.flight, false);
-          return;
-
-        case 'return-globe':
-          flashCommandFeedback(intent.summary);
-          handleResetWorld();
-          return;
-
-        case 'switch-mode':
-          flashCommandFeedback(intent.summary);
-          handleOpsModeChange(intent.mode, intent.scenarioId);
-          return;
-
-        case 'filter-carrier':
-          flashCommandFeedback(intent.summary);
-          if (intent.carrierIcao === 'ALL') {
-            setIncludeAllCarriers(true);
-            setAlertsOnly(false);
-          } else {
-            setIncludeAllCarriers(false);
-            setSelectedCarriers([intent.carrierIcao]);
-            setAlertsOnly(false);
-          }
-          setRailOpen(true);
-          return;
-
-        case 'toggle-alerts-only':
-          flashCommandFeedback(intent.summary);
-          setAlertsOnly(intent.enabled);
-          setRailOpen(true);
-          return;
-
-        case 'toggle-overlay':
-          flashCommandFeedback(intent.summary);
-          if (intent.overlay === 'radar') setShowRadar(intent.enabled);
-          if (intent.overlay === 'sigmets') setShowSigmets(intent.enabled);
-          if (intent.overlay === 'airports') setShowAirports(intent.enabled);
-          if (intent.overlay === 'grid') setShowGrid(intent.enabled);
-          return;
-
-        case 'action-reroute':
-          if (opsMode === 'simulator' && selectedFlightId) {
-            setSimState((prev) => applySuggestedReroute(prev, selectedFlightId));
-            flashCommandFeedback('Applied weather detour reroute');
-          } else {
-            setErrorMessage('Select an alerted flight in Simulator mode to compute a weather reroute.');
-          }
-          return;
-
-        case 'action-divert':
-          if (opsMode === 'simulator' && selectedFlightId) {
-            setShowAlternatesDrawer(true);
-            flashCommandFeedback(intent.summary);
-          } else {
-            setErrorMessage('Select a flight in Simulator mode to view ranked diversion alternates.');
-          }
-          return;
-
-        case 'search-location': {
-          try {
-            const results = await geocodeLocation(intent.query, 6);
-            if (results.length === 0) {
-              setErrorMessage(
-                `No flight, airport, or place found for "${intent.query}". Try a callsign (UAL418), ICAO code (KJFK), or city.`,
-              );
-              return;
-            }
-            handleSelectPlace(results[0]);
-          } catch (err) {
-            setErrorMessage((err as Error).message || 'Could not locate target.');
-          }
-          return;
-        }
-      }
-    },
+    async (rawText: string) =>
+      runDispatchCommand(rawText, {
+        activeFlights,
+        opsMode,
+        selectedFlightId,
+        flashCommandFeedback,
+        setErrorMessage,
+        onSelectFlight: handleSelectFlight,
+        onSelectPlace: handleSelectPlace,
+        onResetWorld: handleResetWorld,
+        onOpsModeChange: handleOpsModeChange,
+        setIncludeAllCarriers,
+        setSelectedCarriers,
+        setAlertsOnly,
+        setRailOpen,
+        setShowRadar,
+        setShowSigmets,
+        setShowAirports,
+        setShowGrid,
+        applyReroute: (id) => setSimState((prev) => applySuggestedReroute(prev, id)),
+        setShowAlternatesDrawer,
+      }),
     [
       activeFlights,
       flashCommandFeedback,
@@ -638,6 +419,7 @@ export function App() {
       handleSelectPlace,
       opsMode,
       selectedFlightId,
+      setSimState,
     ],
   );
 

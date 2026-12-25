@@ -44,17 +44,7 @@ function normalizeSpokenCallsign(input: string): string {
   return text.replace(/[^a-z0-9]/gi, '').toUpperCase();
 }
 
-/**
- * Instant, zero-latency structured parser for dispatcher voice & command-bar intents.
- */
-export function parseDispatchCommand(
-  rawInput: string,
-  flights: TrackableAsset[],
-): DispatchCommandIntent {
-  const trimmed = rawInput.trim();
-  const lower = trimmed.toLowerCase();
-
-  // 1. Return to 3D Globe / World View
+function matchModeOrActionIntent(lower: string): DispatchCommandIntent | null {
   if (
     /\b(return|back|reset|go)\b.*\b(globe|world)\b/.test(lower) ||
     lower === 'globe' ||
@@ -63,8 +53,6 @@ export function parseDispatchCommand(
   ) {
     return { type: 'return-globe', summary: 'Returning to 3D Globe fleet view' };
   }
-
-  // 2. Mode & Scenario Switching
   if (/\b(storm|convective|thunderstorm|weather cell)\b.*\b(sim|scenario|mode)\b/.test(lower) || lower === 'storm scenario') {
     return {
       type: 'switch-mode',
@@ -82,129 +70,98 @@ export function parseDispatchCommand(
     };
   }
   if (/\b(start|open|switch to|enable)\b.*\bsimulator\b/.test(lower) || lower === 'simulator') {
-    return {
-      type: 'switch-mode',
-      mode: 'simulator',
-      summary: 'Switched to Scenario Simulator mode',
-    };
+    return { type: 'switch-mode', mode: 'simulator', summary: 'Switched to Scenario Simulator mode' };
   }
   if (/\b(live|ads-b|adsb)\b.*\b(mode|feed|flights)\b/.test(lower) || lower === 'live mode' || lower === 'live') {
-    return {
-      type: 'switch-mode',
-      mode: 'live',
-      summary: 'Switched to Live ADS-B mode',
-    };
+    return { type: 'switch-mode', mode: 'live', summary: 'Switched to Live ADS-B mode' };
   }
-
-  // 3. Tactical Simulator Actions on focused flight
   if (/^(suggest\s+)?reroute(\s+flight)?$/.test(lower)) {
     return { type: 'action-reroute', summary: 'Computing weather detour reroute' };
   }
   if (/^divert(\s+to\s+alternate)?$/.test(lower)) {
     return { type: 'action-divert', summary: 'Opening ranked diversion alternates' };
   }
+  return null;
+}
 
-  // 4. Overlay Toggles ("show radar", "hide sigmets", "show airports", "hide grid")
-  const overlayMatch = lower.match(/\b(show|hide|enable|disable|toggle)\s+(?:the\s+)?(radar|weather|sigmets?|hazards?|airports?|metars?|grid)\b/);
-  if (overlayMatch) {
-    const verb = overlayMatch[1];
-    const target = overlayMatch[2];
-    const enabled = verb === 'show' || verb === 'enable';
-    if (target === 'radar' || target === 'weather') {
-      return {
-        type: 'toggle-overlay',
-        overlay: 'radar',
-        enabled,
-        summary: `${enabled ? 'Enabled' : 'Hidden'} live precipitation radar`,
-      };
-    }
-    if (target.startsWith('sigmet') || target.startsWith('hazard')) {
-      return {
-        type: 'toggle-overlay',
-        overlay: 'sigmets',
-        enabled,
-        summary: `${enabled ? 'Enabled' : 'Hidden'} SIGMET hazard polygons`,
-      };
-    }
-    if (target.startsWith('airport') || target.startsWith('metar')) {
-      return {
-        type: 'toggle-overlay',
-        overlay: 'airports',
-        enabled,
-        summary: `${enabled ? 'Enabled' : 'Hidden'} airport METAR stations`,
-      };
-    }
-    if (target === 'grid') {
-      return {
-        type: 'toggle-overlay',
-        overlay: 'grid',
-        enabled,
-        summary: `${enabled ? 'Enabled' : 'Hidden'} Web Mercator sector grid`,
-      };
-    }
-  }
+const OVERLAY_SPECS: Array<{
+  match: (target: string) => boolean;
+  overlay: 'radar' | 'sigmets' | 'airports' | 'grid';
+  label: string;
+}> = [
+  { match: (t) => t === 'radar' || t === 'weather', overlay: 'radar', label: 'live precipitation radar' },
+  { match: (t) => t.startsWith('sigmet') || t.startsWith('hazard'), overlay: 'sigmets', label: 'SIGMET hazard polygons' },
+  { match: (t) => t.startsWith('airport') || t.startsWith('metar'), overlay: 'airports', label: 'airport METAR stations' },
+  { match: (t) => t === 'grid', overlay: 'grid', label: 'Web Mercator sector grid' },
+];
 
-  // 5. Alert Filtering ("show alerts", "show critical", "show all flights")
+function matchOverlayIntent(lower: string): DispatchCommandIntent | null {
+  const m = lower.match(/\b(show|hide|enable|disable|toggle)\s+(?:the\s+)?(radar|weather|sigmets?|hazards?|airports?|metars?|grid)\b/);
+  if (!m) return null;
+  const enabled = m[1] === 'show' || m[1] === 'enable';
+  const spec = OVERLAY_SPECS.find((s) => s.match(m[2]));
+  if (!spec) return null;
+  return {
+    type: 'toggle-overlay',
+    overlay: spec.overlay,
+    enabled,
+    summary: `${enabled ? 'Enabled' : 'Hidden'} ${spec.label}`,
+  };
+}
+
+const COMMON_AIRPORT_IATA = new Set(['jfk', 'lax', 'ord', 'lhr', 'sfo', 'bos', 'atl', 'dfw', 'hnd']);
+
+function matchFilterIntent(lower: string): DispatchCommandIntent | null {
   if (/\b(show|only|filter)\b.*\b(alerts?|warnings?|critical|delayed|emergency)\b/.test(lower)) {
-    return {
-      type: 'toggle-alerts-only',
-      enabled: true,
-      summary: 'Filtering dispatch queue to active alerts',
-    };
+    return { type: 'toggle-alerts-only', enabled: true, summary: 'Filtering dispatch queue to active alerts' };
   }
   if (/\b(show|all)\b.*\b(all flights|all airborne|clear filter)\b/.test(lower) || lower === 'all flights') {
-    return {
-      type: 'filter-carrier',
-      carrierIcao: 'ALL',
-      summary: 'Showing all airborne flights',
-    };
+    return { type: 'filter-carrier', carrierIcao: 'ALL', summary: 'Showing all airborne flights' };
   }
-
-  // 6. Carrier Filtering ("filter delta", "filter UAL", "show united flights")
-  const filterCarrierMatch = lower.match(/\b(?:filter|only|show)\s+([a-z ]+?)(?:\s+flights|\s+airlines?)?$/);
-  if (filterCarrierMatch) {
-    const candidate = filterCarrierMatch[1].trim();
-    const aliasIcao = SPOKEN_AIRLINE_ALIASES[candidate];
-    if (aliasIcao) {
-      return {
-        type: 'filter-carrier',
-        carrierIcao: aliasIcao,
-        summary: `Filtered desk to ${aliasIcao} flights`,
-      };
-    }
-    if (/^[a-z]{3}$/i.test(candidate) && !['jfk', 'lax', 'ord', 'lhr', 'sfo', 'bos', 'atl', 'dfw', 'hnd'].includes(candidate)) {
-      const icao = candidate.toUpperCase();
-      return {
-        type: 'filter-carrier',
-        carrierIcao: icao,
-        summary: `Filtered desk to ${icao} flights`,
-      };
-    }
+  const m = lower.match(/\b(?:filter|only|show)\s+([a-z ]+?)(?:\s+flights|\s+airlines?)?$/);
+  if (!m) return null;
+  const candidate = m[1].trim();
+  const aliasIcao = SPOKEN_AIRLINE_ALIASES[candidate];
+  if (aliasIcao) {
+    return { type: 'filter-carrier', carrierIcao: aliasIcao, summary: `Filtered desk to ${aliasIcao} flights` };
   }
-
-  // 7. Match a specific flight callsign ("focus UAL 418", "track United 418", "DAL892")
-  const strippedCmd = trimmed.replace(/^(focus|track|select|find|follow|zoom to|show)\s+(flight\s+)?/i, '');
-  const normalizedTarget = normalizeSpokenCallsign(strippedCmd);
-  if (normalizedTarget.length >= 4) {
-    const exact = flights.find((f) => f.callsign.toUpperCase() === normalizedTarget);
-    if (exact) {
-      return {
-        type: 'focus-flight',
-        flight: exact,
-        summary: `Focusing flight ${exact.callsign}`,
-      };
-    }
-    const partial = flights.find((f) => f.callsign.toUpperCase().startsWith(normalizedTarget));
-    if (partial) {
-      return {
-        type: 'focus-flight',
-        flight: partial,
-        summary: `Focusing flight ${partial.callsign}`,
-      };
-    }
+  if (/^[a-z]{3}$/i.test(candidate) && !COMMON_AIRPORT_IATA.has(candidate)) {
+    const icao = candidate.toUpperCase();
+    return { type: 'filter-carrier', carrierIcao: icao, summary: `Filtered desk to ${icao} flights` };
   }
+  return null;
+}
 
-  // 8. Default: Airport ICAO/IATA, City, or Coordinate geocoding lookup
+function matchFlightCallsignIntent(
+  trimmed: string,
+  flights: TrackableAsset[],
+): DispatchCommandIntent | null {
+  const stripped = trimmed.replace(/^(focus|track|select|find|follow|zoom to|show)\s+(flight\s+)?/i, '');
+  const normalizedTarget = normalizeSpokenCallsign(stripped);
+  if (normalizedTarget.length < 4) return null;
+  const match =
+    flights.find((f) => f.callsign.toUpperCase() === normalizedTarget) ||
+    flights.find((f) => f.callsign.toUpperCase().startsWith(normalizedTarget));
+  return match ? { type: 'focus-flight', flight: match, summary: `Focusing flight ${match.callsign}` } : null;
+}
+
+/**
+ * Instant, zero-latency structured parser for dispatcher voice & command-bar intents.
+ */
+export function parseDispatchCommand(
+  rawInput: string,
+  flights: TrackableAsset[],
+): DispatchCommandIntent {
+  const trimmed = rawInput.trim();
+  const lower = trimmed.toLowerCase();
+
+  const matched =
+    matchModeOrActionIntent(lower) ||
+    matchOverlayIntent(lower) ||
+    matchFilterIntent(lower) ||
+    matchFlightCallsignIntent(trimmed, flights);
+  if (matched) return matched;
+
   const cleanedLocation = trimmed.replace(/^(show|go to|fly to|zoom to|locate|find)\s+/i, '').trim();
   return {
     type: 'search-location',

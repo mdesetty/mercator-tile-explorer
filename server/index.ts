@@ -15,7 +15,10 @@ import { LocalProtomapsService } from './pmtilesService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR =
+  path.basename(__dirname) === 'server' && path.basename(path.dirname(__dirname)) === 'dist-server'
+    ? path.resolve(__dirname, '..', '..')
+    : path.resolve(__dirname, '..');
 const TILES_DIR = process.env.TILES_DIR || path.join(ROOT_DIR, 'tiles');
 const ASSETS_DIR = path.join(ROOT_DIR, 'assets', 'basemaps');
 const MAPLIBRE_WORKER_PATH = path.join(

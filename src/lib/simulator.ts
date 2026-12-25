@@ -1,4 +1,4 @@
-import { CARRIER_DIRECTORY, MAJOR_AIRPORTS } from '../../server/airports';
+import { CARRIER_DIRECTORY, MAJOR_AIRPORTS } from '../../shared/airports';
 import type {
   AirportRef,
   AirportStation,

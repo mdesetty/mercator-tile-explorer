@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "build": "tsc -b && vite build && tsc -p tsconfig.server.json",
-    "start": "NODE_ENV=production node dist-server/index.js",
+    "start": "NODE_ENV=production node dist-server/server/index.js",
     "extract-region": "bash scripts/extract-region.sh",
     "lint": "oxlint",
     "preview": "vite preview"

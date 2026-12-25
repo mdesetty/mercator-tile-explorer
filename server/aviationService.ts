@@ -1,4 +1,4 @@
-import { CARRIER_DIRECTORY, MAJOR_AIRPORTS, findAirportByCode } from './airports.js';
+import { CARRIER_DIRECTORY, MAJOR_AIRPORTS, findAirportByCode } from '../shared/airports.js';
 import type {
   AirportRef,
   AirportStation,
@@ -12,7 +12,7 @@ import type {
   SigmetHazard,
   TrackableAsset,
   VehicleClass,
-} from './types.js';
+} from '../shared/types.js';
 
 const USER_AGENT = 'MercatorFlightDispatch/1.0 (commercial-dispatch-tracker)';
 
@@ -123,6 +123,71 @@ function angleDiffDeg(a: number, b: number): number {
  * - Automatically swaps origin/destination when the aircraft is flying the opposite return leg
  *   along the same corridor under the same flight number.
  */
+function isWithinCorridorEnvelope(dOrig: number, dDest: number, legNm: number): boolean {
+  const maxExcessNm = Math.min(180, Math.max(45, legNm * 0.18));
+  const excessNm = dOrig + dDest - legNm;
+  return excessNm <= maxExcessNm && dOrig <= legNm + maxExcessNm && dDest <= legNm + maxExcessNm;
+}
+
+function orientTerminalNearOrigin(
+  dOrig: number,
+  dDest: number,
+  altitudeFt: number | undefined,
+  verticalRateFpm: number | undefined,
+  diffToOrig: number,
+  diffToDest: number,
+  origin: AirportRef,
+  destination: AirportRef,
+): { origin: AirportRef; destination: AirportRef } | null | undefined {
+  if (dOrig > 45 || dDest <= 60) return undefined;
+  const hasAlt = typeof altitudeFt === 'number' && Number.isFinite(altitudeFt);
+  const hasVRate = typeof verticalRateFpm === 'number' && Number.isFinite(verticalRateFpm);
+  if (hasAlt && altitudeFt < 20000 && hasVRate && verticalRateFpm <= -250) {
+    return { origin: destination, destination: origin };
+  }
+  if (dOrig > 12 && Number.isFinite(diffToOrig) && diffToOrig <= 55 && diffToDest > 95) {
+    return hasVRate && verticalRateFpm >= 300 ? null : { origin: destination, destination: origin };
+  }
+  return undefined;
+}
+
+function orientTerminalNearDestination(
+  dOrig: number,
+  dDest: number,
+  altitudeFt: number | undefined,
+  verticalRateFpm: number | undefined,
+  diffToOrig: number,
+  diffToDest: number,
+  origin: AirportRef,
+  destination: AirportRef,
+): { origin: AirportRef; destination: AirportRef } | undefined {
+  if (dDest > 45 || dOrig <= 60) return undefined;
+  const hasAlt = typeof altitudeFt === 'number' && Number.isFinite(altitudeFt);
+  const hasVRate = typeof verticalRateFpm === 'number' && Number.isFinite(verticalRateFpm);
+  if (hasAlt && altitudeFt < 20000 && hasVRate && verticalRateFpm >= 250) {
+    return { origin: destination, destination: origin };
+  }
+  if (dDest > 12 && Number.isFinite(diffToDest) && diffToDest > 105 && diffToOrig <= 65) {
+    return { origin: destination, destination: origin };
+  }
+  return undefined;
+}
+
+function orientEnroute(
+  dOrig: number,
+  dDest: number,
+  diffToOrig: number,
+  diffToDest: number,
+  origin: AirportRef,
+  destination: AirportRef,
+): { origin: AirportRef; destination: AirportRef } | null | undefined {
+  if (dOrig <= 30 || dDest <= 30 || !Number.isFinite(diffToDest)) return undefined;
+  if (diffToDest > 105 && diffToOrig <= 65) {
+    return { origin: destination, destination: origin };
+  }
+  return diffToDest > 75 ? null : undefined;
+}
+
 export function validateAndOrientRoute(
   lat: number,
   lon: number,
@@ -137,58 +202,28 @@ export function validateAndOrientRoute(
 
   const dOrig = haversineNm(lat, lon, origin.lat, origin.lon);
   const dDest = haversineNm(lat, lon, destination.lat, destination.lon);
-  const excessNm = dOrig + dDest - legNm;
-
-  // Corridor ellipse envelope: accommodates ATC airways & weather deviations while
-  // rejecting stale routes from completely different city pairs.
-  const maxExcessNm = Math.min(180, Math.max(45, legNm * 0.18));
-  if (excessNm > maxExcessNm || dOrig > legNm + maxExcessNm || dDest > legNm + maxExcessNm) {
-    return null;
-  }
+  if (!isWithinCorridorEnvelope(dOrig, dDest, legNm)) return null;
 
   const hasHeading = Number.isFinite(headingDeg);
-  const brgToDest = hasHeading ? bearingDeg(lat, lon, destination.lat, destination.lon) : NaN;
-  const brgToOrig = hasHeading ? bearingDeg(lat, lon, origin.lat, origin.lon) : NaN;
-  const diffToDest = hasHeading ? angleDiffDeg(headingDeg, brgToDest) : NaN;
-  const diffToOrig = hasHeading ? angleDiffDeg(headingDeg, brgToOrig) : NaN;
+  const diffToDest = hasHeading
+    ? angleDiffDeg(headingDeg, bearingDeg(lat, lon, destination.lat, destination.lon))
+    : NaN;
+  const diffToOrig = hasHeading
+    ? angleDiffDeg(headingDeg, bearingDeg(lat, lon, origin.lat, origin.lon))
+    : NaN;
 
-  const hasAlt = typeof altitudeFt === 'number' && Number.isFinite(altitudeFt);
-  const hasVRate = typeof verticalRateFpm === 'number' && Number.isFinite(verticalRateFpm);
+  const nearOrig = orientTerminalNearOrigin(
+    dOrig, dDest, altitudeFt, verticalRateFpm, diffToOrig, diffToDest, origin, destination,
+  );
+  if (nearOrig !== undefined) return nearOrig;
 
-  // Terminal area near claimed origin (<= 45 NM): detect descending arrivals tagged backwards
-  if (dOrig <= 45 && dDest > 60) {
-    if (hasAlt && altitudeFt < 20000 && hasVRate && verticalRateFpm <= -250) {
-      return { origin: destination, destination: origin };
-    }
-    if (dOrig > 12 && hasHeading && diffToOrig <= 55 && diffToDest > 95) {
-      if (hasVRate && verticalRateFpm >= 300) {
-        return null;
-      }
-      return { origin: destination, destination: origin };
-    }
-  }
+  const nearDest = orientTerminalNearDestination(
+    dOrig, dDest, altitudeFt, verticalRateFpm, diffToOrig, diffToDest, origin, destination,
+  );
+  if (nearDest !== undefined) return nearDest;
 
-  // Terminal area near claimed destination (<= 45 NM): detect climbing departures tagged backwards
-  if (dDest <= 45 && dOrig > 60) {
-    if (hasAlt && altitudeFt < 20000 && hasVRate && verticalRateFpm >= 250) {
-      return { origin: destination, destination: origin };
-    }
-    if (dDest > 12 && hasHeading && diffToDest > 105 && diffToOrig <= 65) {
-      return { origin: destination, destination: origin };
-    }
-  }
-
-  // En-route (> 30 NM from both endpoints): verify track aligns with destination or return leg
-  if (dOrig > 30 && dDest > 30 && hasHeading) {
-    if (diffToDest > 105 && diffToOrig <= 65) {
-      return { origin: destination, destination: origin };
-    }
-    if (diffToDest > 75) {
-      return null;
-    }
-  }
-
-  return { origin, destination };
+  const enroute = orientEnroute(dOrig, dDest, diffToOrig, diffToDest, origin, destination);
+  return enroute !== undefined ? enroute : { origin, destination };
 }
 
 function inferVehicleClass(carrierIcao: string, callsign: string): VehicleClass {
@@ -629,148 +664,144 @@ function mapSigmetHazardType(raw?: string): SigmetHazard['hazard'] {
   return 'OTHER';
 }
 
+interface RawMetarItem {
+  icaoId?: string;
+  fltCat?: string;
+  temp?: number;
+  wdir?: number;
+  wspd?: number;
+  wgst?: number;
+  visib?: number | string;
+  wxString?: string;
+  rawOb?: string;
+  reportTime?: string;
+}
+
+interface RawSigmetResponse {
+  features?: Array<{
+    id?: string | number;
+    properties?: {
+      hazard?: string;
+      qualifier?: string;
+      firName?: string;
+      base?: number;
+      top?: number;
+      rawSigmet?: string;
+    };
+    geometry?: { type?: string; coordinates?: unknown };
+  }>;
+}
+
+interface RawRainViewerResponse {
+  host?: string;
+  generated?: number;
+  radar?: { past?: Array<{ path: string; time: number }> };
+}
+
+function parseMetarMap(raw: RawMetarItem[] | undefined): Map<string, MetarReport> {
+  const metarMap = new Map<string, MetarReport>();
+  if (!Array.isArray(raw)) return metarMap;
+  for (const m of raw) {
+    if (!m?.icaoId) continue;
+    const cat = (m.fltCat || 'UNKNOWN').toUpperCase();
+    const fltCat: MetarReport['fltCat'] =
+      cat === 'VFR' || cat === 'MVFR' || cat === 'IFR' || cat === 'LIFR' ? cat : 'UNKNOWN';
+    const visibNum =
+      typeof m.visib === 'number'
+        ? m.visib
+        : typeof m.visib === 'string'
+          ? Number.parseFloat(m.visib.replace('+', ''))
+          : undefined;
+    const icaoId = m.icaoId.toUpperCase();
+    metarMap.set(icaoId, {
+      icaoId,
+      fltCat,
+      tempC: typeof m.temp === 'number' ? m.temp : undefined,
+      windDir: typeof m.wdir === 'number' ? m.wdir : undefined,
+      windKt: typeof m.wspd === 'number' ? m.wspd : undefined,
+      windGustKt: typeof m.wgst === 'number' ? m.wgst : undefined,
+      visibSm: Number.isFinite(visibNum) ? visibNum : undefined,
+      wxString: m.wxString,
+      rawOb: m.rawOb || '',
+      reportTime: m.reportTime,
+    });
+  }
+  return metarMap;
+}
+
+function extractSigmetRing(geom: { type?: string; coordinates?: unknown } | undefined): [number, number][] | null {
+  if (!geom || !geom.coordinates) return null;
+  if (geom.type === 'Polygon') {
+    const coords = geom.coordinates as [number, number][][];
+    return Array.isArray(coords[0]) && coords[0].length >= 4 ? coords[0] : null;
+  }
+  if (geom.type === 'MultiPolygon') {
+    const coords = geom.coordinates as [number, number][][][];
+    return Array.isArray(coords[0]?.[0]) && coords[0][0].length >= 4 ? coords[0][0] : null;
+  }
+  return null;
+}
+
+function parseSigmetHazards(raw: RawSigmetResponse | undefined): SigmetHazard[] {
+  if (!Array.isArray(raw?.features)) return [];
+  const sigmets: SigmetHazard[] = [];
+  for (let i = 0; i < raw.features.length; i++) {
+    const f = raw.features[i];
+    const ring = extractSigmetRing(f.geometry);
+    if (!ring) continue;
+    const hazard = mapSigmetHazardType(f.properties?.hazard);
+    const topFl = typeof f.properties?.top === 'number' ? Math.round(f.properties.top / 100) : undefined;
+    const baseFl = typeof f.properties?.base === 'number' ? Math.round(f.properties.base / 100) : undefined;
+    sigmets.push({
+      id: `sigmet-${f.id ?? i}`,
+      hazard,
+      severity: hazard === 'TS' || hazard === 'ASH' ? 'critical' : 'warning',
+      label: `${hazard} SIGMET${topFl ? ` · TOPS FL${topFl}` : ''}`,
+      detail: f.properties?.firName || f.properties?.rawSigmet?.slice(0, 120) || 'Active SIGMET',
+      minFl: baseFl,
+      maxFl: topFl,
+      polygon: ring,
+      source: 'live',
+    });
+  }
+  return sigmets;
+}
+
+function parseRainViewerRadar(raw: RawRainViewerResponse | undefined): RadarLayerMeta | null {
+  const past = raw?.radar?.past;
+  if (!raw?.host || !Array.isArray(past) || past.length === 0) return null;
+  const latest = past[past.length - 1];
+  return {
+    host: raw.host,
+    latestPath: latest.path,
+    tileUrlTemplate: `${raw.host}${latest.path}/256/{z}/{x}/{y}/6/1_1.png`,
+    generatedAt: latest.time * 1000,
+  };
+}
+
 async function fetchLiveWeather(): Promise<AviationWeatherPayload> {
   const now = Date.now();
   const icaoIds = MAJOR_AIRPORTS.map((a) => a.icao).join(',');
 
   const [metarRes, sigmetRes, radarRes] = await Promise.allSettled([
-    fetchJson<
-      Array<{
-        icaoId?: string;
-        fltCat?: string;
-        temp?: number;
-        wdir?: number;
-        wspd?: number;
-        wgst?: number;
-        visib?: number | string;
-        wxString?: string;
-        rawOb?: string;
-        reportTime?: string;
-      }>
-    >(`https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(icaoIds)}&format=json`, undefined, 6000),
-    fetchJson<{
-      features?: Array<{
-        id?: string | number;
-        properties?: {
-          hazard?: string;
-          qualifier?: string;
-          firName?: string;
-          base?: number;
-          top?: number;
-          rawSigmet?: string;
-        };
-        geometry?: {
-          type?: string;
-          coordinates?: unknown;
-        };
-      }>;
-    }>('https://aviationweather.gov/api/data/isigmet?format=geojson', undefined, 6000),
-    fetchJson<{
-      host?: string;
-      generated?: number;
-      radar?: { past?: Array<{ path: string; time: number }> };
-    }>('https://api.rainviewer.com/public/weather-maps.json', undefined, 5000),
+    fetchJson<RawMetarItem[]>(
+      `https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(icaoIds)}&format=json`,
+      undefined,
+      6000,
+    ),
+    fetchJson<RawSigmetResponse>('https://aviationweather.gov/api/data/isigmet?format=geojson', undefined, 6000),
+    fetchJson<RawRainViewerResponse>('https://api.rainviewer.com/public/weather-maps.json', undefined, 5000),
   ]);
 
-  // 1. Attach live METARs to airports
-  const metarMap = new Map<string, MetarReport>();
-  if (metarRes.status === 'fulfilled' && Array.isArray(metarRes.value)) {
-    for (const m of metarRes.value) {
-      if (!m?.icaoId) continue;
-      const cat = (m.fltCat || 'UNKNOWN').toUpperCase();
-      const fltCat: MetarReport['fltCat'] =
-        cat === 'VFR' || cat === 'MVFR' || cat === 'IFR' || cat === 'LIFR' ? cat : 'UNKNOWN';
-      const visibNum =
-        typeof m.visib === 'number'
-          ? m.visib
-          : typeof m.visib === 'string'
-            ? Number.parseFloat(m.visib.replace('+', ''))
-            : undefined;
-      metarMap.set(m.icaoId.toUpperCase(), {
-        icaoId: m.icaoId.toUpperCase(),
-        fltCat,
-        tempC: typeof m.temp === 'number' ? m.temp : undefined,
-        windDir: typeof m.wdir === 'number' ? m.wdir : undefined,
-        windKt: typeof m.wspd === 'number' ? m.wspd : undefined,
-        windGustKt: typeof m.wgst === 'number' ? m.wgst : undefined,
-        visibSm: Number.isFinite(visibNum) ? visibNum : undefined,
-        wxString: m.wxString,
-        rawOb: m.rawOb || '',
-        reportTime: m.reportTime,
-      });
-    }
-  }
-
+  const metarMap = parseMetarMap(metarRes.status === 'fulfilled' ? metarRes.value : undefined);
   const airports: AirportStation[] = MAJOR_AIRPORTS.map((ap) => ({
     ...ap,
     metar: metarMap.get(ap.icao),
   }));
+  const sigmets = parseSigmetHazards(sigmetRes.status === 'fulfilled' ? sigmetRes.value : undefined);
+  const radar = parseRainViewerRadar(radarRes.status === 'fulfilled' ? radarRes.value : undefined);
 
-  // 2. Parse global SIGMET polygons
-  const sigmets: SigmetHazard[] = [];
-  if (sigmetRes.status === 'fulfilled' && Array.isArray(sigmetRes.value?.features)) {
-    for (let i = 0; i < sigmetRes.value.features.length; i++) {
-      const f = sigmetRes.value.features[i];
-      const geom = f.geometry;
-      if (!geom || !geom.coordinates) continue;
-
-      let ring: [number, number][] | null = null;
-      if (geom.type === 'Polygon') {
-        const coords = geom.coordinates as [number, number][][];
-        if (Array.isArray(coords[0]) && coords[0].length >= 4) {
-          ring = coords[0];
-        }
-      } else if (geom.type === 'MultiPolygon') {
-        const coords = geom.coordinates as [number, number][][][];
-        if (Array.isArray(coords[0]?.[0]) && coords[0][0].length >= 4) {
-          ring = coords[0][0];
-        }
-      }
-
-      if (!ring) continue;
-      const hazard = mapSigmetHazardType(f.properties?.hazard);
-      const topFl =
-        typeof f.properties?.top === 'number' ? Math.round(f.properties.top / 100) : undefined;
-      const baseFl =
-        typeof f.properties?.base === 'number' ? Math.round(f.properties.base / 100) : undefined;
-
-      sigmets.push({
-        id: `sigmet-${f.id ?? i}`,
-        hazard,
-        severity: hazard === 'TS' || hazard === 'ASH' ? 'critical' : 'warning',
-        label: `${hazard} SIGMET${topFl ? ` · TOPS FL${topFl}` : ''}`,
-        detail: f.properties?.firName || f.properties?.rawSigmet?.slice(0, 120) || 'Active SIGMET',
-        minFl: baseFl,
-        maxFl: topFl,
-        polygon: ring,
-        source: 'live',
-      });
-    }
-  }
-
-  // 3. Parse latest RainViewer live radar tile template
-  let radar: RadarLayerMeta | null = null;
-  if (
-    radarRes.status === 'fulfilled' &&
-    radarRes.value?.host &&
-    Array.isArray(radarRes.value?.radar?.past) &&
-    radarRes.value.radar.past.length > 0
-  ) {
-    const latest = radarRes.value.radar.past[radarRes.value.radar.past.length - 1];
-    radar = {
-      host: radarRes.value.host,
-      latestPath: latest.path,
-      tileUrlTemplate: `${radarRes.value.host}${latest.path}/256/{z}/{x}/{y}/6/1_1.png`,
-      generatedAt: latest.time * 1000,
-    };
-  }
-
-  cachedWeather = {
-    updatedAtMs: now,
-    airports,
-    sigmets,
-    radar,
-  };
+  cachedWeather = { updatedAtMs: now, airports, sigmets, radar };
   weatherFetchedAtMs = now;
   return cachedWeather;
 }

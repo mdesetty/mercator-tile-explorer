@@ -1,5 +1,5 @@
-import { MAJOR_AIRPORTS, findAirportByCode } from '../../server/airports';
-import { WORLD_PLACES, type OfflinePlace } from '../../server/worldCities';
+import { MAJOR_AIRPORTS, findAirportByCode } from '../../shared/airports';
+import { WORLD_PLACES, type OfflinePlace } from '../../shared/worldCities';
 import type {
   AirportRef,
   AviationWeatherPayload,
@@ -70,24 +70,40 @@ function toOfflineResult(place: OfflinePlace): GeocodeResult {
   };
 }
 
+function formatAirportResult(ap: (typeof MAJOR_AIRPORTS)[number]): GeocodeResult {
+  return {
+    name: `${ap.icao}${ap.iata ? ` (${ap.iata})` : ''} · ${ap.name}`,
+    displayName: `${ap.name}, ${ap.city}, ${ap.country}`,
+    country: ap.country,
+    lat: ap.lat,
+    lon: ap.lon,
+    type: 'airport',
+    source: 'offline',
+  };
+}
+
+function scoreAirportMatch(ap: (typeof MAJOR_AIRPORTS)[number], q: string): number {
+  const icao = ap.icao.toLowerCase();
+  const iata = (ap.iata || '').toLowerCase();
+  if (icao === q || (iata && iata === q)) return 110;
+  if (icao.startsWith(q) || normalize(ap.name).includes(q)) return 75;
+  return 0;
+}
+
+function scorePlaceMatch(place: OfflinePlace, q: string): number {
+  const nameNorm = normalize(place.name);
+  const aliases = (place.aliases || []).map(normalize);
+  if (nameNorm === q || aliases.includes(q)) return 100;
+  if (nameNorm.startsWith(q) || aliases.some((a) => a.startsWith(q))) return 80;
+  if (nameNorm.includes(q) || aliases.some((a) => a.includes(q))) return 60;
+  if (normalize(place.country).startsWith(q)) return 40;
+  return 0;
+}
+
 function clientOfflineSearch(query: string, limit = 6): GeocodeResult[] {
   const trimmed = query.trim();
-
-  // Direct ICAO / IATA airport code match
   const airport = findAirportByCode(trimmed);
-  if (airport) {
-    return [
-      {
-        name: `${airport.icao}${airport.iata ? ` (${airport.iata})` : ''} · ${airport.name}`,
-        displayName: `${airport.name}, ${airport.city}, ${airport.country}`,
-        country: airport.country,
-        lat: airport.lat,
-        lon: airport.lon,
-        type: 'airport',
-        source: 'offline',
-      },
-    ];
-  }
+  if (airport) return [formatAirportResult(airport)];
 
   const coordMatch = trimmed.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
   if (coordMatch) {
@@ -103,34 +119,11 @@ function clientOfflineSearch(query: string, limit = 6): GeocodeResult[] {
   const scored: { result: GeocodeResult; score: number }[] = [];
 
   for (const ap of MAJOR_AIRPORTS) {
-    const icao = ap.icao.toLowerCase();
-    const iata = (ap.iata || '').toLowerCase();
-    const name = normalize(ap.name);
-    if (icao.startsWith(q) || (iata && iata === q) || name.includes(q)) {
-      scored.push({
-        result: {
-          name: `${ap.icao}${ap.iata ? ` (${ap.iata})` : ''} · ${ap.name}`,
-          displayName: `${ap.name}, ${ap.city}, ${ap.country}`,
-          country: ap.country,
-          lat: ap.lat,
-          lon: ap.lon,
-          type: 'airport',
-          source: 'offline',
-        },
-        score: icao === q || iata === q ? 110 : 75,
-      });
-    }
+    const score = scoreAirportMatch(ap, q);
+    if (score > 0) scored.push({ result: formatAirportResult(ap), score });
   }
-
   for (const place of WORLD_PLACES) {
-    const nameNorm = normalize(place.name);
-    const countryNorm = normalize(place.country);
-    const aliases = (place.aliases || []).map(normalize);
-    let score = 0;
-    if (nameNorm === q || aliases.includes(q)) score = 100;
-    else if (nameNorm.startsWith(q) || aliases.some((a) => a.startsWith(q))) score = 80;
-    else if (nameNorm.includes(q) || aliases.some((a) => a.includes(q))) score = 60;
-    else if (countryNorm.startsWith(q)) score = 40;
+    const score = scorePlaceMatch(place, q);
     if (score > 0) scored.push({ result: toOfflineResult(place), score });
   }
 

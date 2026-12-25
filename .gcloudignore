@@ -19,6 +19,7 @@ coverage/
 /scripts/
 /src/
 /server/
+/shared/
 /tsconfig*.json
 /vite.config.ts
 /.oxlintrc.json
