@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/mdesetty/mercator-tile-explorer.git",
       "provider": "github",
-      "revision": "0b070f13328beafdc5c69cdb73b7a11491fb4fd8"
+      "revision": "14dd11c1c5d1ad5e088304efab356b65c9e85a53"
     },
     "legend": {
       "entries": {
@@ -28,23 +28,23 @@
       "type": "frontend",
       "label": "Dispatch UI & Voice",
       "sublabel": "Desktop rail, mobile sheet & Web Speech",
-      "explanation": "Orchestrates carrier/cell filtering, flight selection, voice command parsing, persisted layer preferences, and desktop rail vs. 3-detent mobile bottom sheet.",
+      "explanation": "Orchestrates carrier/cell filtering, flight selection, voice command parsing via dispatchCommandRunner, persisted prefs, and extracted feed/simulator hooks.",
       "sources": [
-        { "path": "src/App.tsx", "line": 74, "end_line": 140, "label": "App state & polling" },
-        { "path": "src/components/MobileBottomSheet.tsx", "line": 79, "end_line": 130, "label": "3-detent mobile sheet" },
-        { "path": "src/lib/voiceCommands.ts", "line": 50, "end_line": 105, "label": "Voice dispatch parser" }
+        { "path": "src/App.tsx", "line": 45, "end_line": 120, "label": "App shell & hooks" },
+        { "path": "src/lib/useAviationFeeds.ts", "line": 6, "end_line": 90, "label": "Live polling hook" },
+        { "path": "src/lib/dispatchCommandRunner.ts", "line": 27, "end_line": 109, "label": "Command intent runner" }
       ]
     },
     {
       "id": "map-engine",
       "type": "frontend",
       "label": "3D Globe & 2D Map",
-      "sublabel": "MapLibre GL v6, sector grid & beacon",
-      "explanation": "Renders Protomaps vector basemaps with smooth 3D globe-to-2D Mercator transition, Web Mercator sector grid with traffic/hazard heat, 60fps selected beacon, SIGMETs, METARs, and z<=7 radar.",
+      "sublabel": "MapLibre GL v6, style & layer modules",
+      "explanation": "Renders Protomaps vector basemaps with smooth 3D globe-to-2D Mercator transition via split map/constants, map/protomapsStyle, and map/aviationLayers modules.",
       "sources": [
-        { "path": "src/components/MapCanvas.tsx", "line": 108, "end_line": 124, "label": "Globe-to-2D projection" },
-        { "path": "src/components/MapCanvas.tsx", "line": 259, "end_line": 330, "label": "Protomaps style & layers" },
-        { "path": "src/components/MapCanvas.tsx", "line": 923, "end_line": 985, "label": "MapCanvas component" }
+        { "path": "src/components/MapCanvas.tsx", "line": 110, "end_line": 170, "label": "MapCanvas lifecycle" },
+        { "path": "src/components/map/protomapsStyle.ts", "line": 118, "end_line": 180, "label": "Protomaps style builder" },
+        { "path": "src/components/map/aviationLayers.ts", "line": 9, "end_line": 130, "label": "GeoJSON layer builders" }
       ]
     },
     {
@@ -55,7 +55,7 @@
       "explanation": "Computes C1 smooth 3D spherical route arcs with antimeridian and polar-cap splitting, 60fps dead-reckoning interpolation, and convective reroute / holding-fuel diversion scenarios.",
       "sources": [
         { "path": "src/lib/geodesy.ts", "line": 187, "end_line": 338, "label": "C1 anchored route arcs" },
-        { "path": "src/lib/geodesy.ts", "line": 339, "end_line": 438, "label": "Antimeridian & polar split" },
+        { "path": "src/lib/useDispatchSimulator.ts", "line": 8, "end_line": 36, "label": "Simulator loop hook" },
         { "path": "src/lib/simulator.ts", "line": 344, "end_line": 440, "label": "Scenario simulator state" }
       ]
     },
@@ -66,8 +66,8 @@
       "sublabel": "REST endpoints, worker & Vite/dist SPA",
       "explanation": "Serves the compiled React SPA in production (or Vite middleware in dev), MapLibre v6 Web Worker, local basemap endpoints, aviation REST APIs, and z<=7 capped radar proxy.",
       "sources": [
-        { "path": "server/index.ts", "line": 32, "end_line": 92, "label": "Express app & worker route" },
-        { "path": "server/index.ts", "line": 345, "end_line": 414, "label": "Radar cap & SPA host" }
+        { "path": "server/index.ts", "line": 32, "end_line": 95, "label": "Express app & worker route" },
+        { "path": "server/index.ts", "line": 348, "end_line": 420, "label": "Radar cap, docs & SPA host" }
       ]
     },
     {
@@ -78,7 +78,7 @@
       "explanation": "Reads vector tiles via byte-range I/O from local .pmtiles archives, emits TileJSON metadata, serves local v4 sprites, and caches non-Latin Noto Sans glyph PBFs on demand.",
       "sources": [
         { "path": "server/pmtilesService.ts", "line": 123, "end_line": 195, "label": "LocalProtomapsService" },
-        { "path": "server/index.ts", "line": 108, "end_line": 223, "label": "Tile, sprite & glyph routes" }
+        { "path": "server/index.ts", "line": 111, "end_line": 226, "label": "Tile, sprite & glyph routes" }
       ]
     },
     {
@@ -86,22 +86,23 @@
       "type": "backend",
       "label": "Aviation Aggregator",
       "sublabel": "10s ADS-B cache, route validator & 3m wx",
-      "explanation": "Polls 7 global ADS-B corridors every 10s, validates O/D routes against aircraft position, heading, and terminal climb/descent rate, and caches METAR/SIGMET/RainViewer metadata for 3 minutes.",
+      "explanation": "Polls 7 global ADS-B corridors every 10s, validates O/D routes via modular corridor/terminal/en-route helpers, and parses METAR/SIGMET/RainViewer feeds every 3 minutes.",
       "sources": [
-        { "path": "server/aviationService.ts", "line": 126, "end_line": 193, "label": "Route geospatial validator" },
-        { "path": "server/aviationService.ts", "line": 496, "end_line": 572, "label": "10s ADS-B corridor poll" },
-        { "path": "server/aviationService.ts", "line": 632, "end_line": 710, "label": "3m aviation weather fetch" }
+        { "path": "server/aviationService.ts", "line": 126, "end_line": 220, "label": "Modular route validator" },
+        { "path": "server/aviationService.ts", "line": 530, "end_line": 606, "label": "10s ADS-B corridor poll" },
+        { "path": "server/aviationService.ts", "line": 700, "end_line": 805, "label": "3m aviation weather parsers" }
       ]
     },
     {
       "id": "geocode-svc",
       "type": "backend",
       "label": "Geocoder Service",
-      "sublabel": "Offline world cities + Nominatim",
-      "explanation": "Resolves forward place searches, coordinates, and reverse lat/lon lookups using a bundled world cities dataset with OpenStreetMap Nominatim online enrichment.",
+      "sublabel": "shared/ catalogs + Nominatim",
+      "explanation": "Resolves forward place searches, coordinates, and reverse lat/lon lookups using shared/worldCities.ts and shared/airports.ts with OpenStreetMap Nominatim online enrichment.",
       "sources": [
-        { "path": "server/geocoder.ts", "line": 173, "end_line": 268, "label": "forwardGeocode" },
-        { "path": "server/geocoder.ts", "line": 269, "end_line": 318, "label": "reverseGeocode" }
+        { "path": "server/geocoder.ts", "line": 173, "end_line": 265, "label": "forwardGeocode & mappers" },
+        { "path": "shared/worldCities.ts", "line": 1, "end_line": 60, "label": "Shared world cities catalog" },
+        { "path": "shared/airports.ts", "line": 1, "end_line": 60, "label": "Shared airport directory" }
       ]
     },
     {
@@ -112,7 +113,7 @@
       "explanation": "On-disk PMTiles vector basemap archive plus local Protomaps v4 sprites and Noto Sans Regular/Medium/Italic PBF glyph ranges.",
       "sources": [
         { "path": "server/pmtilesService.ts", "line": 40, "end_line": 105, "label": "NodeFileSource range reader" },
-        { "path": "server/index.ts", "line": 19, "end_line": 20, "label": "TILES_DIR & ASSETS_DIR" }
+        { "path": "server/index.ts", "line": 22, "end_line": 23, "label": "TILES_DIR & ASSETS_DIR" }
       ]
     },
     {
@@ -130,7 +131,7 @@
       "label": "adsbdb & hexdb",
       "sublabel": "Callsign origin/destination lookup",
       "sources": [
-        { "path": "server/aviationService.ts", "line": 315, "end_line": 425, "label": "lookupFlightRoute" }
+        { "path": "server/aviationService.ts", "line": 345, "end_line": 455, "label": "lookupFlightRoute" }
       ]
     },
     {
@@ -139,8 +140,8 @@
       "label": "AviationWx & RainViewer",
       "sublabel": "METARs, global SIGMETs & z<=7 radar",
       "sources": [
-        { "path": "server/aviationService.ts", "line": 632, "end_line": 777, "label": "fetchLiveWeather" },
-        { "path": "server/index.ts", "line": 345, "end_line": 380, "label": "RainViewer z<=7 proxy" }
+        { "path": "server/aviationService.ts", "line": 780, "end_line": 815, "label": "fetchLiveWeather" },
+        { "path": "server/index.ts", "line": 348, "end_line": 383, "label": "RainViewer z<=7 proxy" }
       ]
     },
     {
@@ -149,7 +150,7 @@
       "label": "OSM Nominatim",
       "sublabel": "Online forward/reverse geocoding",
       "sources": [
-        { "path": "server/geocoder.ts", "line": 152, "end_line": 225, "label": "Nominatim API query" }
+        { "path": "server/geocoder.ts", "line": 152, "end_line": 230, "label": "Nominatim API query" }
       ]
     }
   ],
@@ -192,7 +193,7 @@
       "label": "Flights, routes & geocode",
       "variant": "emphasis",
       "citations": [
-        { "path": "src/App.tsx", "line": 74, "end_line": 140, "label": "Client API orchestration" }
+        { "path": "src/lib/useAviationFeeds.ts", "line": 24, "end_line": 70, "label": "Live polling hooks" }
       ]
     },
     {
@@ -202,8 +203,8 @@
       "label": "MVT tiles, fonts & z<=7 radar",
       "variant": "emphasis",
       "citations": [
-        { "path": "server/index.ts", "line": 108, "end_line": 223, "label": "Basemap asset routes" },
-        { "path": "server/index.ts", "line": 345, "end_line": 380, "label": "Radar tile proxy" }
+        { "path": "server/index.ts", "line": 111, "end_line": 226, "label": "Basemap asset routes" },
+        { "path": "server/index.ts", "line": 348, "end_line": 383, "label": "Radar tile proxy" }
       ]
     },
     {
@@ -213,7 +214,7 @@
       "label": "/tiles/* & /basemap-assets/*",
       "variant": "emphasis",
       "citations": [
-        { "path": "server/index.ts", "line": 108, "end_line": 164, "label": "PMTiles HTTP routes" }
+        { "path": "server/index.ts", "line": 111, "end_line": 167, "label": "PMTiles HTTP routes" }
       ]
     },
     {
@@ -223,7 +224,7 @@
       "label": "/api/aviation/*",
       "variant": "emphasis",
       "citations": [
-        { "path": "server/index.ts", "line": 263, "end_line": 342, "label": "Aviation REST routes" }
+        { "path": "server/index.ts", "line": 266, "end_line": 345, "label": "Aviation REST routes" }
       ]
     },
     {
@@ -232,7 +233,7 @@
       "to": "geocode-svc",
       "label": "/api/geocode & /api/reverse",
       "citations": [
-        { "path": "server/index.ts", "line": 226, "end_line": 260, "label": "Geocode REST routes" }
+        { "path": "server/index.ts", "line": 229, "end_line": 263, "label": "Geocode REST routes" }
       ]
     },
     {
@@ -252,7 +253,7 @@
       "label": "10s corridor poll",
       "variant": "emphasis",
       "citations": [
-        { "path": "server/aviationService.ts", "line": 496, "end_line": 572, "label": "refreshAdsbCache" }
+        { "path": "server/aviationService.ts", "line": 530, "end_line": 606, "label": "refreshAdsbCache" }
       ]
     },
     {
@@ -262,7 +263,7 @@
       "label": "On-demand route lookup",
       "variant": "dashed",
       "citations": [
-        { "path": "server/aviationService.ts", "line": 315, "end_line": 425, "label": "lookupFlightRoute" }
+        { "path": "server/aviationService.ts", "line": 345, "end_line": 455, "label": "lookupFlightRoute" }
       ]
     },
     {
@@ -272,7 +273,7 @@
       "label": "3m wx & z<=7 radar tiles",
       "variant": "dashed",
       "citations": [
-        { "path": "server/aviationService.ts", "line": 632, "end_line": 777, "label": "fetchLiveWeather" }
+        { "path": "server/aviationService.ts", "line": 780, "end_line": 815, "label": "fetchLiveWeather" }
       ]
     },
     {
@@ -282,33 +283,33 @@
       "label": "Online fallback",
       "variant": "dashed",
       "citations": [
-        { "path": "server/geocoder.ts", "line": 152, "end_line": 225, "label": "Nominatim fetch" }
+        { "path": "server/geocoder.ts", "line": 152, "end_line": 230, "label": "Nominatim fetch" }
       ]
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "Local-first basemap & projection",
+      "title": "Local-first basemap & modular map",
       "items": [
         "Bundles world-z6.pmtiles (43 MB) plus local sprites and Noto Sans glyphs inside the Express server.",
-        "MapLibre GL v6 morphs smoothly between 3D Globe and 2D Web Mercator with a configurable traffic/hazard sector grid."
+        "MapCanvas (977 lines) delegates style, heat, constants, and GeoJSON builders to src/components/map/*."
       ]
     },
     {
       "dot": "emerald",
-      "title": "Live ADS-B & verified routes",
+      "title": "Live ADS-B & shared contracts",
       "items": [
-        "Polls 7 global adsb.lol corridors every 10s with 60fps client-side dead-reckoning interpolation.",
-        "Validates adsbdb/hexdb callsign routes against position, heading, and terminal climb/descent rate before plotting C1 spherical arcs with antimeridian and polar-cap splitting."
+        "shared/ decouples types, airports, and worldCities cleanly between React client and Node 22 server (0 cross-boundary imports).",
+        "Modular corridor, terminal, and en-route validators verify adsbdb/hexdb routes before plotting C1 spherical arcs."
       ]
     },
     {
       "dot": "amber",
       "title": "Weather, radar & simulator",
       "items": [
-        "Caches aviationweather.gov METARs and global SIGMETs for 3 minutes and caps RainViewer precipitation radar at z<=7 on both client and proxy.",
-        "Runs an offline client-side scenario simulator for convective reroutes and holding-fuel diversions."
+        "Pure METAR, SIGMET, and RainViewer parsers refresh every 3 minutes with radar capped at z<=7 on client and proxy.",
+        "Extracted hooks (useAviationFeeds, useDispatchSimulator) and dispatchCommandRunner keep App shell lean."
       ]
     }
   ]

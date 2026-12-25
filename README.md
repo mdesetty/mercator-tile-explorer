@@ -18,12 +18,12 @@ Commercial airline flight dispatcher workspace built on **MapLibre GL JS (3D Glo
 
 ## Architecture
 
-Generated and validated with [Archify](https://github.com/tt-a1i/archify) against the codebase (36 verified source references):
+Generated and validated with [Archify](https://github.com/tt-a1i/archify) against the codebase (37 verified source references):
 
 ![AeroDispatch System Architecture](docs/architecture.svg)
 
 - **Interactive Viewer (Live)**: [Open `/architecture`](https://mercator-tile-explorer-566167433175.us-east1.run.app/architecture) — supports dark/light themes, node search, route tracing, source-code links, and SVG/PNG/Excalidraw export.
-- **Architecture Diagnosis (Live)**: [Open `/architecture-diagnosis`](https://mercator-tile-explorer-566167433175.us-east1.run.app/architecture-diagnosis) — component findings, radial Atlas star map, rotatable Atlas 3D view, and AI fix tasks (24 TS files analyzed, 0 errors, 0 cycles).
+- **Architecture Diagnosis (Live)**: [Open `/architecture-diagnosis`](https://mercator-tile-explorer-566167433175.us-east1.run.app/architecture-diagnosis) — component findings, radial Atlas star map, rotatable Atlas 3D view, and AI fix tasks (31 TS files analyzed, 0 errors, 0 cycles, 9 warnings).
 - **Repository Sources**: [docs/architecture.html](docs/architecture.html) · [docs/architecture-diagnosis.html](docs/architecture-diagnosis.html) · [docs/architecture.json](docs/architecture.json) · [docs/architecture.svg](docs/architecture.svg)
 
 ## Quick Start
