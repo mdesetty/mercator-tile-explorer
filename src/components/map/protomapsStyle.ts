@@ -4,6 +4,7 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import { buildAltitudeColorExpression } from '../../lib/altitudeColors';
 import { polygonCentroid } from '../../lib/geodesy';
 import { generateMercatorGridGeoJson, latLonToTile, tileToLabelFeature, tileToPolygonFeature, type TileCoord } from '../../lib/mercator';
+import { getAirspaceName } from '../../lib/sectorNames';
 import type { AlertSeverity, SigmetHazard, TrackableAsset } from '../../types/dispatch';
 import {
   EMPTY_FC,
@@ -144,11 +145,22 @@ export function buildProtomapsStyle(
       }
     : EMPTY_FC;
 
+  const initialSelectedLabelFeature = initialSelectedTile
+    ? tileToLabelFeature(initialSelectedTile)
+    : null;
   const initialSelectedLabel: FeatureCollection =
-    initialSelectedTile && showTileLabels
+    initialSelectedTile && initialSelectedLabelFeature && showTileLabels
       ? {
           type: 'FeatureCollection',
-          features: [tileToLabelFeature(initialSelectedTile)],
+          features: [
+            {
+              ...initialSelectedLabelFeature,
+              properties: {
+                ...initialSelectedLabelFeature.properties,
+                displayLabel: getAirspaceName(initialSelectedTile).displayName,
+              },
+            },
+          ],
         }
       : EMPTY_FC;
 
@@ -374,7 +386,7 @@ export function buildProtomapsStyle(
       type: 'symbol',
       source: SOURCE_SELECTED_LABEL,
       layout: {
-        'text-field': ['concat', 'Sector ', ['get', 'label']],
+        'text-field': ['coalesce', ['get', 'displayLabel'], ['get', 'label']],
         'text-font': ['Noto Sans Medium'],
         'text-size': 11.5,
         'text-allow-overlap': true,
@@ -742,7 +754,14 @@ export function buildProtomapsStyle(
           type: 'FeatureCollection',
           features: initialGrid.labels.features.map((f) => ({
             ...f,
-            properties: { ...f.properties, displayLabel: f.properties?.label || '' },
+            properties: {
+              ...f.properties,
+              displayLabel: getAirspaceName({
+                z: Number(f.properties?.z),
+                x: Number(f.properties?.x),
+                y: Number(f.properties?.y),
+              }).shortLabel,
+            },
           })),
         },
       },

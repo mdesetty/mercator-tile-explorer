@@ -18,6 +18,7 @@ import { getAircraftTypeInfo } from '../../shared/aircraftTypes';
 import { getAltitudeColor } from '../lib/altitudeColors';
 import { fetchAircraftMedia, type AircraftMediaResponse } from '../lib/api';
 import { latLonToTile } from '../lib/mercator';
+import { getAirspaceName } from '../lib/sectorNames';
 import { getRankedAlternates } from '../lib/simulator';
 import type { AirportStation, OpsMode, TrackableAsset } from '../types/dispatch';
 
@@ -442,8 +443,8 @@ export function FlightCard({
             </div>
             <div className="metric-val">
               {typeof flight.fuelMinutesRemaining === 'number'
-                ? `${Math.round(flight.fuelMinutesRemaining)}m · ${tile.z}/${tile.x}/${tile.y}`
-                : `${flight.squawk || '—'} · ${tile.z}/${tile.x}/${tile.y}`}
+                ? `${Math.round(flight.fuelMinutesRemaining)}m · ${getAirspaceName(tile).displayName}`
+                : `${flight.squawk || '—'} · ${getAirspaceName(tile).displayName}`}
             </div>
           </div>
         </div>

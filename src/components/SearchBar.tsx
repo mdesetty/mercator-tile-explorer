@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { geocodeLocation, type GeocodeResult } from '../lib/api';
 import { latLonToTile } from '../lib/mercator';
+import { getAirspaceName } from '../lib/sectorNames';
 import { isSpeechSupported, startVoiceRecognition } from '../lib/speech';
 import type { OpsMode, SimulatorScenarioId, TrackableAsset } from '../types/dispatch';
 import type { AnimationPhase, ProjectionMode } from './MapCanvas';
@@ -412,7 +413,7 @@ export function SearchBar({
                         </div>
                       </div>
                       <span className="suggestion-tile-tag">
-                        {tile.z}/{tile.x}/{tile.y}
+                        {getAirspaceName(tile).shortLabel}
                       </span>
                     </button>
                   </li>
@@ -444,7 +445,7 @@ export function SearchBar({
                         <div className="suggestion-sub">{place.displayName}</div>
                       </div>
                       <span className="suggestion-tile-tag">
-                        {tile.z}/{tile.x}/{tile.y}
+                        {getAirspaceName(tile).shortLabel}
                       </span>
                     </button>
                   </li>

@@ -28,6 +28,7 @@ import {
 import { GLOBE_WORLD_ZOOM } from './components/map/constants';
 import { runDispatchCommand } from './lib/dispatchCommandRunner';
 import { latLonToTile, mapZoomToGridZoom, type TileCoord } from './lib/mercator';
+import { getAirspaceName } from './lib/sectorNames';
 import { loadPrefs, savePrefs } from './lib/prefs';
 import {
   applyDiversion,
@@ -324,7 +325,7 @@ export function App() {
         id: nextSelectionIdRef.current++,
         lat,
         lon,
-        label: `Sector ${tile.z}/${tile.x}/${tile.y}`,
+        label: getAirspaceName(tile).displayName,
         tile,
         animateFromWorld: false,
       });
@@ -650,9 +651,8 @@ export function App() {
               aria-hidden="true"
             >
               <span>
-                Sector{' '}
                 <strong>
-                  {hoverInfo.tile.z}/{hoverInfo.tile.x}/{hoverInfo.tile.y}
+                  {getAirspaceName(hoverInfo.tile).displayName}
                 </strong>
               </span>
               <span>

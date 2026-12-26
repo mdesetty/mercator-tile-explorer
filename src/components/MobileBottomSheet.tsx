@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { TilesetSummary } from '../lib/api';
 import type { TileCoord } from '../lib/mercator';
+import { getAirspaceName } from '../lib/sectorNames';
 import type { OpsMode, TrackableAsset } from '../types/dispatch';
 import type { BasemapTheme, ProjectionMode } from './MapCanvas';
 
@@ -119,9 +120,7 @@ export function MobileBottomSheet({
     moved: boolean;
   } | null>(null);
 
-  const tileKey = selectedTileFilter
-    ? `${selectedTileFilter.z}/${selectedTileFilter.x}/${selectedTileFilter.y}`
-    : null;
+  const airspace = selectedTileFilter ? getAirspaceName(selectedTileFilter) : null;
   const tilesPerAxis = Math.pow(2, gridZoom).toLocaleString();
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -279,8 +278,8 @@ export function MobileBottomSheet({
                   className={opsMode === 'live' ? 'pulse-green-icon' : 'pulse-amber-icon'}
                 />
                 <span className="mobile-queue-label">
-                  {tileKey
-                    ? `Cell ${tileKey}`
+                  {airspace
+                    ? airspace.displayName
                     : opsMode === 'live'
                       ? 'Live Desk'
                       : 'Sim Desk'}
@@ -294,13 +293,13 @@ export function MobileBottomSheet({
                   </span>
                 )}
               </button>
-              {tileKey && (
+              {airspace && (
                 <button
                   type="button"
                   className="mobile-chip-clear"
                   onClick={onClearTileFilter}
-                  aria-label="Clear cell filter"
-                  title="Clear cell filter"
+                  aria-label="Clear sector filter"
+                  title="Clear sector filter"
                 >
                   <X size={12} />
                 </button>

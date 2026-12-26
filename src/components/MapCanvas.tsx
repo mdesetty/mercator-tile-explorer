@@ -12,6 +12,7 @@ import {
   tileToPolygonFeature,
   type TileCoord,
 } from '../lib/mercator';
+import { getAirspaceName } from '../lib/sectorNames';
 import type {
   AirportStation,
   SigmetHazard,
@@ -368,9 +369,13 @@ export function MapCanvas({
       type: 'FeatureCollection',
       features: bundle.labels.features.map((f) => {
         const key = String(f.properties?.label || '');
+        const z = Number(f.properties?.z);
+        const x = Number(f.properties?.x);
+        const y = Number(f.properties?.y);
+        const short = getAirspaceName({ z, x, y }).shortLabel;
         const stats = countsByKey.get(key);
         const displayLabel =
-          stats && stats.count > 0 ? `${key} · ${stats.count}✈` : key;
+          stats && stats.count > 0 ? `${short} · ${stats.count}✈` : short;
         return {
           ...f,
           properties: {
@@ -452,11 +457,20 @@ export function MapCanvas({
       type: 'FeatureCollection',
       features: [tileToPolygonFeature(tile)],
     });
+    const labelFeature = tileToLabelFeature(tile);
     labelSrc.setData(
       showTileLabelsRef.current
         ? {
             type: 'FeatureCollection',
-            features: [tileToLabelFeature(tile)],
+            features: [
+              {
+                ...labelFeature,
+                properties: {
+                  ...labelFeature.properties,
+                  displayLabel: getAirspaceName(tile).displayName,
+                },
+              },
+            ],
           }
         : EMPTY_FC,
     );
@@ -862,7 +876,7 @@ export function MapCanvas({
     const runChoreography = async () => {
       const { tile, lat, lon, label, animateFromWorld, flightId, airport } = selection;
       const isFlight = Boolean(flightId);
-      const tileLabel = `${tile.z}/${tile.x}/${tile.y}`;
+      const sectorName = getAirspaceName(tile).displayName;
       const tileCenter = tileToCenter(tile);
 
       if (!styleReadyRef.current && !map.getSource(SOURCE_SELECTED)) {
@@ -902,7 +916,7 @@ export function MapCanvas({
         // Stage 1: Rotate 3D globe directly to target location/flight + highlight sector in blue
         onPhaseChangeRef.current(
           'rotating-globe',
-          `Step 1/3 · Rotating 3D globe to ${label} (sector ${tileLabel})`,
+          `Step 1/3 · Rotating 3D globe to ${label} (${sectorName})`,
         );
         clearMarker();
         applySelectionHighlight(tile);
@@ -922,7 +936,7 @@ export function MapCanvas({
         // Stage 2: Pulse blue sector highlight on 3D globe
         onPhaseChangeRef.current(
           'highlighting',
-          `Step 2/3 · Highlighting Web Mercator sector ${tileLabel} on 3D globe`,
+          `Step 2/3 · Highlighting ${sectorName} on 3D globe`,
         );
         runPulseAnimation(850);
         await sleep(850);

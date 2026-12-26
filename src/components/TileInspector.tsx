@@ -6,6 +6,7 @@ import {
   tileToQuadkey,
   type TileCoord,
 } from '../lib/mercator';
+import { getAirspaceName } from '../lib/sectorNames';
 
 interface TileInspectorProps {
   tile: TileCoord | null;
@@ -70,7 +71,7 @@ export function TileInspector({
                   Reverse geocoding…
                 </span>
               ) : (
-                place?.name || `Tile ${tile.z}/${tile.x}/${tile.y}`
+                place?.name || getAirspaceName(tile).displayName
               )}
             </h2>
             <p className="inspector-address">

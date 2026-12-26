@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { TileCoord } from '../lib/mercator';
+import { getAirspaceName } from '../lib/sectorNames';
 import type { OpsMode, TrackableAsset } from '../types/dispatch';
 
 const CARRIER_PRESETS = ['UAL', 'DAL', 'AAL', 'SWA', 'BAW', 'JBU', 'DLH'];
@@ -62,9 +63,7 @@ export function DispatchRail({
 }: DispatchRailProps) {
   const alertCount = flights.filter((f) => f.severity !== 'nominal').length;
   const criticalCount = flights.filter((f) => f.severity === 'critical').length;
-  const tileKey = selectedTileFilter
-    ? `${selectedTileFilter.z}/${selectedTileFilter.x}/${selectedTileFilter.y}`
-    : null;
+  const airspace = selectedTileFilter ? getAirspaceName(selectedTileFilter) : null;
 
   const visibleFlights = alertsOnly
     ? flights.filter((f) => f.severity !== 'nominal')
@@ -82,7 +81,7 @@ export function DispatchRail({
         >
           <ChevronRight size={15} />
           <span>
-            {tileKey ? `Cell ${tileKey} (${flights.length})` : `Queue (${flights.length})`}
+            {airspace ? `${airspace.displayName} (${flights.length})` : `Queue (${flights.length})`}
           </span>
           {alertCount > 0 && (
             <span className={`alert-count-pill ${criticalCount > 0 ? 'critical' : 'warning'}`}>
@@ -123,7 +122,7 @@ export function DispatchRail({
 
       <div className="rail-kpi-row">
         <div className="kpi-chip">
-          <span className="kpi-label">{tileKey ? 'In Cell' : 'Desk'}</span>
+          <span className="kpi-label">{airspace ? 'In Sector' : 'Desk'}</span>
           <strong className="kpi-value">{flights.length}</strong>
         </div>
         <div className={`kpi-chip ${criticalCount > 0 ? 'kpi-critical' : alertCount > 0 ? 'kpi-warning' : ''}`}>
@@ -136,17 +135,22 @@ export function DispatchRail({
         </div>
       </div>
 
-      {tileKey && (
+      {airspace && (
         <div id="active-cell-filter-banner" className="cell-filter-banner" role="status">
           <div className="cell-filter-meta">
             <Grid3x3 size={13} className="cell-filter-icon" />
             <div className="cell-filter-text">
               <span className="cell-filter-title">
-                Cell <strong>{tileKey}</strong>
-                {selectedTilePlaceName ? ` · ${selectedTilePlaceName}` : ''}
+                <strong>{airspace.displayName}</strong>
               </span>
               <span className="cell-filter-sub">
-                Showing {flights.length} of {unfilteredCount} flights in cell
+                Showing {flights.length} of {unfilteredCount} flights
+                {selectedTilePlaceName &&
+                !selectedTilePlaceName.toLowerCase().includes(airspace.displayName.toLowerCase())
+                  ? ` · ${selectedTilePlaceName}`
+                  : airspace.subtitle
+                    ? ` · ${airspace.subtitle}`
+                    : ''}
               </span>
             </div>
           </div>
@@ -155,8 +159,8 @@ export function DispatchRail({
             type="button"
             className="cell-filter-clear"
             onClick={onClearTileFilter}
-            title="Clear cell filter and show all flights"
-            aria-label="Clear cell filter"
+            title="Clear sector filter and show all flights"
+            aria-label="Clear sector filter"
           >
             <X size={13} />
             <span>Clear</span>
@@ -205,8 +209,8 @@ export function DispatchRail({
         {visibleFlights.length === 0 ? (
           <div className="rail-empty">
             <p>
-              {tileKey
-                ? `No matching flights currently inside cell ${tileKey}.`
+              {airspace
+                ? `No matching flights currently in ${airspace.displayName}.`
                 : alertsOnly
                   ? 'No active dispatch alerts in current desk filter.'
                   : opsMode === 'live'
@@ -214,13 +218,13 @@ export function DispatchRail({
                     : 'No matching flights in current filter.'}
             </p>
             <div className="rail-empty-actions">
-              {tileKey && (
+              {airspace && (
                 <button
                   type="button"
                   className="action-btn primary"
                   onClick={onClearTileFilter}
                 >
-                  Clear Cell Filter
+                  Clear Sector Filter
                 </button>
               )}
               {!includeAllCarriers && (
@@ -228,7 +232,7 @@ export function DispatchRail({
                   Show All Airborne
                 </button>
               )}
-              {opsMode === 'live' && !tileKey && (
+              {opsMode === 'live' && !airspace && (
                 <button type="button" className="action-btn primary" onClick={onSwitchToSimulator}>
                   Try Simulator
                 </button>
