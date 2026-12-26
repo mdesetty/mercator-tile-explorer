@@ -7,12 +7,13 @@ import type {
 } from 'geojson';
 
 export const MAX_MERCATOR_LAT = 85.05112877980659;
-export const MIN_GRID_ZOOM = 2;
+export const MIN_GRID_ZOOM = 4;
 export const MAX_GRID_ZOOM = 15;
 
 /**
- * Matches the Web Mercator tile-grid zoom level (Z) directly to the current
- * MapLibre camera zoom so grid cells stay a readable size as you zoom in/out.
+ * Matches the Web Mercator tile-grid zoom level (Z) to the current MapLibre
+ * camera zoom, clamped to Z4–Z15 so the grid starts at Z4 on globe/wide views
+ * and refines as you zoom in.
  */
 export function mapZoomToGridZoom(mapZoom: number): number {
   if (!Number.isFinite(mapZoom)) return MIN_GRID_ZOOM;
@@ -205,7 +206,7 @@ export function generateMercatorGridGeoJson(
       maxX = Math.min(n, Math.max(nw.x, se.x) + 1 + pad);
       minY = Math.max(0, Math.min(nw.y, se.y) - pad);
       maxY = Math.min(n, Math.max(nw.y, se.y) + 1 + pad);
-    } else {
+    } else if (z > 6) {
       const center = fallbackCenter ?? { lat: 20, lon: 15 };
       const cTile = latLonToTile(center.lat, center.lon, z);
       const half = Math.floor(maxSpan / 2);
@@ -215,15 +216,17 @@ export function generateMercatorGridGeoJson(
       maxY = Math.min(n, cTile.y + half);
     }
 
-    if (maxX - minX > maxSpan) {
-      const midX = Math.floor((minX + maxX) / 2);
-      minX = Math.max(0, midX - maxSpan / 2);
-      maxX = Math.min(n, midX + maxSpan / 2);
-    }
-    if (maxY - minY > maxSpan) {
-      const midY = Math.floor((minY + maxY) / 2);
-      minY = Math.max(0, midY - maxSpan / 2);
-      maxY = Math.min(n, midY + maxSpan / 2);
+    if (z > 6 || (maxX - minX < n && maxY - minY < n)) {
+      if (maxX - minX > maxSpan) {
+        const midX = Math.floor((minX + maxX) / 2);
+        minX = Math.max(0, midX - maxSpan / 2);
+        maxX = Math.min(n, midX + maxSpan / 2);
+      }
+      if (maxY - minY > maxSpan) {
+        const midY = Math.floor((minY + maxY) / 2);
+        minY = Math.max(0, midY - maxSpan / 2);
+        maxY = Math.min(n, midY + maxSpan / 2);
+      }
     }
   }
 
