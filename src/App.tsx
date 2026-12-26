@@ -38,7 +38,7 @@ import {
 } from './lib/simulator';
 import { useAviationFeeds, useRouteEnrichment } from './lib/useAviationFeeds';
 import { useDispatchSimulator } from './lib/useDispatchSimulator';
-import { useIsMobile } from './lib/useIsMobile';
+import { useIsMobile, useIsMobileLandscape } from './lib/useIsMobile';
 import type {
   AirportStation,
   OpsMode,
@@ -101,7 +101,8 @@ export function App() {
     setSimState,
   } = useDispatchSimulator(opsMode);
 
-  const isMobile = useIsMobile(860);
+  const isMobile = useIsMobile();
+  const isMobileLandscape = useIsMobileLandscape();
   const [mobileSheetView, setMobileSheetView] = useState<MobileSheetView>('queue');
   const [mobileSheetDetent, setMobileSheetDetent] = useState<SheetDetent>('peek');
 
@@ -513,8 +514,13 @@ export function App() {
   const alertCount = visibleFlights.filter((f) => f.severity !== 'nominal').length;
   const criticalCount = visibleFlights.filter((f) => f.severity === 'critical').length;
   const viewportH = typeof window !== 'undefined' ? window.innerHeight || 844 : 844;
-  const mobileBottomInsetPx =
-    mobileSheetDetent === 'peek'
+  const mobileBottomInsetPx = isMobileLandscape
+    ? mobileSheetDetent === 'peek'
+      ? 60
+      : mobileSheetDetent === 'half'
+        ? Math.min(Math.round(viewportH * 0.56), 240)
+        : Math.max(200, viewportH - 64)
+    : mobileSheetDetent === 'peek'
       ? 80
       : mobileSheetDetent === 'half'
         ? Math.round(viewportH * 0.46)
@@ -531,7 +537,7 @@ export function App() {
 
   return (
     <main
-      className={`app-shell ${railOpen ? 'rail-open' : 'rail-closed'} ${opsMode === 'simulator' ? 'mode-sim' : 'mode-live'} ${isMobile ? `is-mobile sheet-${mobileSheetDetent}` : ''}`}
+      className={`app-shell ${railOpen ? 'rail-open' : 'rail-closed'} ${opsMode === 'simulator' ? 'mode-sim' : 'mode-live'} ${isMobile ? `is-mobile ${isMobileLandscape ? 'is-mobile-landscape ' : ''}sheet-${mobileSheetDetent}` : ''}`}
       data-theme={theme === 'dark' ? 'dark' : 'light'}
     >
       <h1 className="sr-only">
@@ -734,6 +740,7 @@ export function App() {
           <MobileBottomSheet
             view={mobileSheetView}
             detent={mobileSheetDetent}
+            isLandscape={isMobileLandscape}
             onDetentChange={setMobileSheetDetent}
             onViewChange={setMobileSheetView}
             opsMode={opsMode}

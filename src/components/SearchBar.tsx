@@ -216,7 +216,7 @@ export function SearchBar({
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, pointerEvents: 'auto' }}>
+        <div className="brand-controls">
           <div className="mode-switch" role="tablist" aria-label="Operations data mode">
             <button
               id="mode-live-btn"

@@ -13,6 +13,7 @@ import {
   type TileCoord,
 } from '../lib/mercator';
 import { getAirspaceName } from '../lib/sectorNames';
+import { isMobileLandscapeViewport, isMobileViewport } from '../lib/useIsMobile';
 import type {
   AirportStation,
   SigmetHazard,
@@ -183,19 +184,32 @@ export function MapCanvas({
   selectedTileFilterRef.current = selectedTileFilter;
   bottomInsetPxRef.current = bottomInsetPx;
 
-  const getFitPadding = (hasFloatingCard = false) =>
-    window.innerWidth <= 860
-      ? {
-          top: 118,
-          right: 24,
-          bottom: Math.max(96, (bottomInsetPxRef.current ?? 84) + 24),
-          left: 24,
-        }
-      : hasFloatingCard && window.innerWidth >= 1120
-        ? { top: 112, right: 432, bottom: 90, left: 340 }
-        : hasFloatingCard
-          ? { top: 112, right: 260, bottom: 100, left: 260 }
-          : { top: 120, right: 250, bottom: 140, left: 340 };
+  const getFitPadding = (hasFloatingCard = false) => {
+    if (isMobileLandscapeViewport()) {
+      const maxBottom = Math.max(72, Math.round((window.innerHeight || 393) * 0.45));
+      return {
+        top: 64,
+        right: 72,
+        bottom: Math.min(maxBottom, Math.max(68, (bottomInsetPxRef.current ?? 60) + 12)),
+        left: 28,
+      };
+    }
+    if (isMobileViewport()) {
+      return {
+        top: 118,
+        right: 24,
+        bottom: Math.max(96, (bottomInsetPxRef.current ?? 84) + 24),
+        left: 24,
+      };
+    }
+    if (hasFloatingCard && window.innerWidth >= 1120) {
+      return { top: 112, right: 432, bottom: 90, left: 340 };
+    }
+    if (hasFloatingCard) {
+      return { top: 112, right: 260, bottom: 100, left: 260 };
+    }
+    return { top: 120, right: 250, bottom: 140, left: 340 };
+  };
   sigmetsRef.current = sigmets;
   airportsRef.current = airports;
   selectionRef.current = selection;

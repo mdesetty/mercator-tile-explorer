@@ -1435,94 +1435,264 @@
   min-height: 40px;
 }
 
-/* Compact Mobile Top Bar & Attribution Positioning */
-@media (max-width: 860px) {
-  .search-overlay {
-    top: max(10px, env(safe-area-inset-top, 0px));
-    left: 12px;
-    width: calc(100vw - 24px);
-    gap: 6px;
-  }
+/* Compact Mobile Top Bar & Attribution Positioning (driven by unified useIsMobile) */
+.app-shell.is-mobile .search-overlay {
+  top: max(10px, env(safe-area-inset-top, 0px));
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  width: auto;
+  gap: 6px;
+}
 
-  .brand-strip {
-    padding: 0;
-    gap: 6px;
-  }
+.app-shell.is-mobile .brand-strip {
+  padding: 0;
+  gap: 6px;
+}
 
-  .brand-sub {
-    display: none;
-  }
+.app-shell.is-mobile .brand-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
 
-  .brand-title {
-    padding: 4px 9px;
-    font-size: 11.5px;
-    gap: 6px;
-  }
+.app-shell.is-mobile .brand-sub {
+  display: none;
+}
 
-  .mode-btn {
-    padding: 5px 9px;
-    font-size: 11px;
-    min-height: 30px;
-  }
+.app-shell.is-mobile .brand-title {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  gap: 6px;
+}
 
-  .search-box {
-    min-height: 44px;
-  }
+.app-shell.is-mobile .mode-btn {
+  padding: 5px 9px;
+  font-size: 11px;
+  min-height: 30px;
+}
 
-  .sim-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 4px 6px;
-    gap: 4px;
-  }
+.app-shell.is-mobile .search-box {
+  min-height: 44px;
+}
 
-  .sim-bar::-webkit-scrollbar {
-    display: none;
-  }
+.app-shell.is-mobile .sim-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 4px 6px;
+  gap: 4px;
+}
 
-  .sim-scenarios,
-  .sim-playback {
-    flex-shrink: 0;
-    gap: 3px;
-  }
+.app-shell.is-mobile .sim-bar::-webkit-scrollbar {
+  display: none;
+}
 
-  .sim-pill {
-    white-space: nowrap;
-    min-height: 30px;
-    padding: 3px 6px;
-    font-size: 10.5px;
-  }
+.app-shell.is-mobile .sim-scenarios,
+.app-shell.is-mobile .sim-playback {
+  flex-shrink: 0;
+  gap: 3px;
+}
 
-  .speed-pill {
-    padding: 3px 4px;
-    font-size: 10.5px;
-  }
+.app-shell.is-mobile .sim-pill {
+  white-space: nowrap;
+  min-height: 30px;
+  padding: 3px 6px;
+  font-size: 10.5px;
+}
 
-  .hud-toast-anchor {
-    top: calc(104px + env(safe-area-inset-top, 0px));
-    max-width: calc(100vw - 24px);
-  }
+.app-shell.is-mobile .speed-pill {
+  padding: 3px 4px;
+  font-size: 10.5px;
+}
 
-  .mode-sim .hud-toast-anchor {
-    top: calc(152px + env(safe-area-inset-top, 0px));
-  }
+.app-shell.is-mobile .hud-toast-anchor {
+  top: calc(104px + env(safe-area-inset-top, 0px));
+  max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
 
-  .hud-toast-anchor .status-banner {
-    white-space: normal;
-    text-align: center;
-  }
+.app-shell.is-mobile.mode-sim .hud-toast-anchor {
+  top: calc(152px + env(safe-area-inset-top, 0px));
+}
 
-  .is-mobile .maplibregl-ctrl-bottom-right {
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-    left: 6px;
-    right: auto;
-  }
+.app-shell.is-mobile .hud-toast-anchor .status-banner {
+  white-space: normal;
+  text-align: center;
+}
 
-  .is-mobile.sheet-half .maplibregl-ctrl-bottom-right,
-  .is-mobile.sheet-full .maplibregl-ctrl-bottom-right {
-    display: none;
-  }
+.app-shell.is-mobile .maplibregl-ctrl-bottom-right {
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  left: max(6px, env(safe-area-inset-left, 0px));
+  right: auto;
+}
+
+.app-shell.is-mobile.sheet-half .maplibregl-ctrl-bottom-right,
+.app-shell.is-mobile.sheet-full .maplibregl-ctrl-bottom-right {
+  display: none;
+}
+
+.app-shell.is-mobile .altitude-legend.is-compact {
+  left: max(12px, env(safe-area-inset-left, 0px));
+}
+
+.app-shell.is-mobile .mobile-fab-stack {
+  right: max(12px, env(safe-area-inset-right, 0px));
+}
+
+/* Base desktop brand-controls layout */
+.brand-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+/* ===== Phone Landscape Tweaks (short touch screens, e.g. iPhone landscape) ===== */
+.app-shell.is-mobile.is-mobile-landscape .search-overlay {
+  top: max(8px, env(safe-area-inset-top, 0px));
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .brand-strip {
+  display: contents;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .brand-title {
+  order: 1;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  min-height: 36px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .search-box {
+  order: 2;
+  flex: 1 1 200px;
+  min-width: 170px;
+  min-height: 36px;
+  padding: 3px 6px 3px 10px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .search-box .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .brand-controls {
+  order: 3;
+  flex-shrink: 0;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .sim-bar {
+  order: 4;
+  flex: 1 1 100%;
+  padding: 3px 6px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .suggestions-panel {
+  order: 5;
+  flex: 1 1 100%;
+  max-width: min(440px, 100%);
+}
+
+.app-shell.is-mobile.is-mobile-landscape .suggestions-list {
+  max-height: min(200px, calc(100dvh - 104px));
+}
+
+.app-shell.is-mobile.is-mobile-landscape .hud-toast-anchor {
+  top: calc(52px + env(safe-area-inset-top, 0px));
+}
+
+.app-shell.is-mobile.is-mobile-landscape.mode-sim .hud-toast-anchor {
+  top: calc(96px + env(safe-area-inset-top, 0px));
+}
+
+/* Side-anchored compact sheet leaves the right half of the map unobstructed */
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet {
+  left: max(12px, env(safe-area-inset-left, 0px));
+  right: auto;
+  width: min(
+    396px,
+    calc(100vw - 88px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  border-radius: 16px 16px 0 0;
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet.detent-peek {
+  height: calc(52px + env(safe-area-inset-bottom, 0px));
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet.detent-half {
+  height: min(62dvh, 252px);
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet.detent-full {
+  height: calc(100dvh - max(10px, env(safe-area-inset-top, 0px)) - 54px);
+}
+
+.app-shell.is-mobile.is-mobile-landscape.mode-sim .mobile-sheet.detent-full {
+  height: calc(100dvh - max(10px, env(safe-area-inset-top, 0px)) - 96px);
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet-handle {
+  height: 14px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet-header {
+  min-height: 32px;
+  padding: 0 10px 4px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-icon-btn {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-sheet-body {
+  padding: 8px 10px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .flight-card-embedded .flight-photo-frame {
+  max-height: 120px;
+}
+
+/* Keep FABs docked on the right safe area without fighting the left-side sheet */
+.app-shell.is-mobile.is-mobile-landscape .mobile-fab-stack,
+.app-shell.is-mobile.is-mobile-landscape.sheet-half .mobile-fab-stack,
+.app-shell.is-mobile.is-mobile-landscape.sheet-full .mobile-fab-stack {
+  bottom: calc(32px + env(safe-area-inset-bottom, 0px));
+  right: max(12px, env(safe-area-inset-right, 0px));
+  gap: 7px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .mobile-fab-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.app-shell.is-mobile.is-mobile-landscape .altitude-legend.is-compact {
+  bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+  width: min(
+    300px,
+    calc(100vw - 88px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+  );
+}
+
+.app-shell.is-mobile.is-mobile-landscape .maplibregl-ctrl-bottom-right,
+.app-shell.is-mobile.is-mobile-landscape.sheet-half .maplibregl-ctrl-bottom-right,
+.app-shell.is-mobile.is-mobile-landscape.sheet-full .maplibregl-ctrl-bottom-right {
+  display: block;
+  bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
+  left: auto;
 }
 
 /* ===== Aircraft Type Metadata & Photo Banner on Flight Card ===== */

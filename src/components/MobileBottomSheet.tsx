@@ -36,6 +36,7 @@ const THEMES: { id: BasemapTheme; label: string }[] = [
 interface MobileBottomSheetProps {
   view: MobileSheetView;
   detent: SheetDetent;
+  isLandscape?: boolean;
   onDetentChange: (d: SheetDetent) => void;
   onViewChange: (v: MobileSheetView) => void;
   opsMode: OpsMode;
@@ -74,15 +75,20 @@ interface MobileBottomSheetProps {
   tileContent: ReactNode;
 }
 
-function getDetentPx(detent: SheetDetent, viewportH: number): number {
-  if (detent === 'peek') return 68;
-  if (detent === 'half') return Math.min(Math.round(viewportH * 0.48), 430);
-  return Math.round(viewportH * 0.84);
+function getDetentPx(detent: SheetDetent, viewportH: number, isLandscape: boolean): number {
+  if (detent === 'peek') return isLandscape ? 52 : 68;
+  if (detent === 'half') {
+    return isLandscape
+      ? Math.min(Math.round(viewportH * 0.62), 252)
+      : Math.min(Math.round(viewportH * 0.48), 430);
+  }
+  return isLandscape ? Math.max(220, viewportH - 64) : Math.round(viewportH * 0.84);
 }
 
 export function MobileBottomSheet({
   view,
   detent,
+  isLandscape = false,
   onDetentChange,
   onViewChange,
   opsMode,
@@ -134,7 +140,7 @@ export function MobileBottomSheet({
     const viewportH = window.innerHeight || 844;
     dragStateRef.current = {
       startY: e.clientY,
-      startHeight: getDetentPx(detent, viewportH),
+      startHeight: getDetentPx(detent, viewportH, isLandscape),
       moved: false,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -148,8 +154,8 @@ export function MobileBottomSheet({
       drag.moved = true;
     }
     const viewportH = window.innerHeight || 844;
-    const minH = 64;
-    const maxH = Math.round(viewportH * 0.88);
+    const minH = isLandscape ? 50 : 64;
+    const maxH = isLandscape ? Math.max(220, viewportH - 58) : Math.round(viewportH * 0.88);
     const nextH = Math.max(minH, Math.min(maxH, drag.startHeight + deltaY));
     setDragHeightPx(nextH);
   };
@@ -172,9 +178,9 @@ export function MobileBottomSheet({
     const finalH = dragHeightPx ?? drag.startHeight;
     setDragHeightPx(null);
 
-    const peekH = getDetentPx('peek', viewportH);
-    const halfH = getDetentPx('half', viewportH);
-    const fullH = getDetentPx('full', viewportH);
+    const peekH = getDetentPx('peek', viewportH, isLandscape);
+    const halfH = getDetentPx('half', viewportH, isLandscape);
+    const fullH = getDetentPx('full', viewportH, isLandscape);
 
     const dPeek = Math.abs(finalH - peekH);
     const dHalf = Math.abs(finalH - halfH);
