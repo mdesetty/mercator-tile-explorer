@@ -16,14 +16,15 @@ import {
   Tag,
   X,
 } from 'lucide-react';
+import { getAirportCategoryColor } from '../lib/airportWeather';
 import type { TilesetSummary } from '../lib/api';
 import type { TileCoord } from '../lib/mercator';
 import { getAirspaceName } from '../lib/sectorNames';
-import type { OpsMode, TrackableAsset } from '../types/dispatch';
+import type { AirportStation, OpsMode, TrackableAsset } from '../types/dispatch';
 import type { BasemapTheme, ProjectionMode } from './MapCanvas';
 
 export type SheetDetent = 'peek' | 'half' | 'full';
-export type MobileSheetView = 'queue' | 'flight' | 'layers' | 'tile';
+export type MobileSheetView = 'queue' | 'flight' | 'airport' | 'layers' | 'tile';
 
 const THEMES: { id: BasemapTheme; label: string }[] = [
   { id: 'dark', label: 'Dark' },
@@ -43,8 +44,10 @@ interface MobileBottomSheetProps {
   criticalCount: number;
   selectedTileFilter: TileCoord | null;
   selectedFlight: TrackableAsset | null;
+  selectedAirport: AirportStation | null;
   onClearTileFilter: () => void;
   onCloseFlight: () => void;
+  onCloseAirport: () => void;
   gridZoom: number;
   showGrid: boolean;
   onToggleGrid: () => void;
@@ -67,6 +70,7 @@ interface MobileBottomSheetProps {
   onTilesetChange: (id: string) => void;
   queueContent: ReactNode;
   flightContent: ReactNode;
+  airportContent: ReactNode;
   tileContent: ReactNode;
 }
 
@@ -87,8 +91,10 @@ export function MobileBottomSheet({
   criticalCount,
   selectedTileFilter,
   selectedFlight,
+  selectedAirport,
   onClearTileFilter,
   onCloseFlight,
+  onCloseAirport,
   gridZoom,
   showGrid,
   onToggleGrid,
@@ -111,6 +117,7 @@ export function MobileBottomSheet({
   onTilesetChange,
   queueContent,
   flightContent,
+  airportContent,
   tileContent,
 }: MobileBottomSheetProps) {
   const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
@@ -185,6 +192,7 @@ export function MobileBottomSheet({
     : '';
 
   const showFlightView = view === 'flight' && Boolean(selectedFlight);
+  const showAirportView = !showFlightView && view === 'airport' && Boolean(selectedAirport);
   const inlineStyle =
     dragHeightPx !== null ? { height: `${dragHeightPx}px` } : undefined;
 
@@ -253,6 +261,50 @@ export function MobileBottomSheet({
                 <span className="mobile-sheet-badge">
                   <span className={`sev-dot sev-${selectedFlight.severity}`} />
                   {selectedFlight.callsign}
+                </span>
+              </>
+            )
+          ) : showAirportView && selectedAirport ? (
+            detent === 'peek' ? (
+              <button
+                type="button"
+                className="mobile-peek-summary"
+                onClick={() => onDetentChange('half')}
+              >
+                <span
+                  className="sev-dot"
+                  style={{ background: getAirportCategoryColor(selectedAirport) }}
+                />
+                <strong className="mobile-flight-callsign">
+                  {selectedAirport.icao}
+                </strong>
+                <span className="mobile-flight-sub">
+                  {selectedAirport.metar?.fltCat && selectedAirport.metar.fltCat !== 'UNKNOWN'
+                    ? selectedAirport.metar.fltCat
+                    : selectedAirport.city || selectedAirport.name}
+                </span>
+              </button>
+            ) : (
+              <>
+                <button
+                  id="mobile-back-to-queue-btn"
+                  type="button"
+                  className="mobile-back-btn"
+                  onClick={() => {
+                    onViewChange('queue');
+                    onDetentChange('half');
+                  }}
+                >
+                  <ArrowLeft size={14} />
+                  <span>Queue</span>
+                </button>
+                <span className="mobile-sheet-badge">
+                  <span
+                    className="sev-dot"
+                    style={{ background: getAirportCategoryColor(selectedAirport) }}
+                  />
+                  {selectedAirport.icao}
+                  {selectedAirport.iata ? ` (${selectedAirport.iata})` : ''}
                 </span>
               </>
             )
@@ -346,6 +398,43 @@ export function MobileBottomSheet({
                 <X size={16} />
               </button>
             </>
+          ) : showAirportView ? (
+            <>
+              {detent !== 'full' && (
+                <button
+                  id="mobile-sheet-expand-btn"
+                  type="button"
+                  className="mobile-icon-btn"
+                  onClick={() => onDetentChange(detent === 'peek' ? 'half' : 'full')}
+                  aria-label="Expand drawer"
+                  title="Expand drawer"
+                >
+                  <ChevronUp size={17} />
+                </button>
+              )}
+              {detent !== 'peek' && (
+                <button
+                  id="mobile-sheet-minimize-btn"
+                  type="button"
+                  className="mobile-icon-btn"
+                  onClick={() => onDetentChange('peek')}
+                  aria-label="Minimize drawer"
+                  title="Minimize drawer"
+                >
+                  <ChevronDown size={17} />
+                </button>
+              )}
+              <button
+                id="mobile-sheet-close-btn"
+                type="button"
+                className="mobile-icon-btn"
+                onClick={onCloseAirport}
+                aria-label="Close airport weather"
+                title="Close airport weather"
+              >
+                <X size={16} />
+              </button>
+            </>
           ) : view === 'layers' || view === 'tile' ? (
             <>
               {detent !== 'peek' && (
@@ -409,6 +498,8 @@ export function MobileBottomSheet({
         <div className="mobile-sheet-body">
           {showFlightView ? (
             flightContent
+          ) : showAirportView ? (
+            airportContent
           ) : view === 'tile' ? (
             tileContent
           ) : view === 'layers' ? (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AirportCard } from './components/AirportCard';
 import { AltitudeLegend } from './components/AltitudeLegend';
 import { DispatchRail } from './components/DispatchRail';
 import { FlightCard } from './components/FlightCard';
@@ -108,6 +109,7 @@ export function App() {
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
   const [selectedTileFilter, setSelectedTileFilter] = useState<TileCoord | null>(null);
   const [selectedFlightId, setSelectedFlightId] = useState<string | null>(null);
+  const [selectedAirport, setSelectedAirport] = useState<AirportStation | null>(null);
   const [selectedPlace, setSelectedPlace] = useState<GeocodeResult | null>(null);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
   const [showAlternatesDrawer, setShowAlternatesDrawer] = useState(false);
@@ -216,6 +218,11 @@ export function App() {
     );
   }, [visibleFlights, activeFlights, selectedFlightId]);
 
+  const resolvedSelectedAirport = useMemo(() => {
+    if (!selectedAirport) return null;
+    return activeAirports.find((a) => a.icao === selectedAirport.icao) ?? selectedAirport;
+  }, [activeAirports, selectedAirport]);
+
   useRouteEnrichment(opsMode, selectedFlight, setRawLiveFlights, setLiveFlightsRendered);
 
   // Select a flight -> stay smoothly in 2D if already in 2D; only transition from 3D when on globe or replaying
@@ -225,6 +232,7 @@ export function App() {
       setIsReverseGeocoding(false);
       setErrorMessage(null);
       setSelectedPlace(null);
+      setSelectedAirport(null);
       setShowAlternatesDrawer(false);
       setSelectedFlightId(flight.id);
       if (isMobile) {
@@ -255,16 +263,23 @@ export function App() {
       setSelectedFlightId(null);
       setShowAlternatesDrawer(false);
       setSelectedPlace(place);
-      if (isMobile) {
-        setMobileSheetView('queue');
-        setMobileSheetDetent('peek');
-      }
 
       const matchedAirport =
         airportOverride ??
         (place.type === 'airport'
           ? activeAirports.find((a) => a.icao === place.name.slice(0, 4).toUpperCase())
           : undefined);
+
+      setSelectedAirport(matchedAirport ?? null);
+      if (isMobile) {
+        if (matchedAirport) {
+          setMobileSheetView('airport');
+          setMobileSheetDetent('half');
+        } else {
+          setMobileSheetView('queue');
+          setMobileSheetDetent('peek');
+        }
+      }
 
       const tile = latLonToTile(place.lat, place.lon, gridZoom);
       setSelectedTileFilter(tile);
@@ -312,6 +327,7 @@ export function App() {
 
       setErrorMessage(null);
       setSelectedFlightId(null);
+      setSelectedAirport(null);
       setShowAlternatesDrawer(false);
       setIsReverseGeocoding(true);
       setSelectedPlace(null);
@@ -357,9 +373,18 @@ export function App() {
     }
   }, [isMobile]);
 
+  const handleCloseAirport = useCallback(() => {
+    setSelectedAirport(null);
+    if (isMobile) {
+      setMobileSheetView('queue');
+      setMobileSheetDetent('peek');
+    }
+  }, [isMobile]);
+
   const handleClearTileFilter = useCallback(() => {
     setSelectedTileFilter(null);
     setSelectedPlace(null);
+    setSelectedAirport(null);
     if (!selectedFlightId) {
       setSelection(null);
     }
@@ -372,6 +397,7 @@ export function App() {
   const handleResetWorld = useCallback(() => {
     setSelectedTileFilter(null);
     setSelectedPlace(null);
+    setSelectedAirport(null);
     setSelection(null);
     if (isMobile) {
       setMobileSheetView('queue');
@@ -385,6 +411,7 @@ export function App() {
     (nextMode: OpsMode, nextScenario?: SimulatorScenarioId) => {
       setOpsMode(nextMode);
       setSelectedFlightId(null);
+      setSelectedAirport(null);
       setSelectedTileFilter(null);
       setSelectedPlace(null);
       setShowAlternatesDrawer(false);
@@ -408,6 +435,7 @@ export function App() {
     setSimState(createSimulatorState(nextScenario));
     setSimPlaying(true);
     setSelectedFlightId(null);
+    setSelectedAirport(null);
     setSelectedTileFilter(null);
     setSelectedPlace(null);
     setShowAlternatesDrawer(false);
@@ -627,6 +655,11 @@ export function App() {
               onSuggestReroute={rerouteFlight}
               onDivertToAlternate={divertFlight}
             />
+          ) : resolvedSelectedAirport ? (
+            <AirportCard
+              airport={resolvedSelectedAirport}
+              onClose={handleCloseAirport}
+            />
           ) : showTileCard ? (
             <TileInspector
               tile={selectedTileFilter ?? selection?.tile ?? null}
@@ -709,8 +742,10 @@ export function App() {
             criticalCount={criticalCount}
             selectedTileFilter={selectedTileFilter}
             selectedFlight={selectedFlight}
+            selectedAirport={resolvedSelectedAirport}
             onClearTileFilter={handleClearTileFilter}
             onCloseFlight={handleCloseFlight}
+            onCloseAirport={handleCloseAirport}
             gridZoom={gridZoom}
             showGrid={showGrid}
             onToggleGrid={() => setShowGrid((prev) => !prev)}
@@ -769,6 +804,15 @@ export function App() {
                   onClose={handleCloseFlight}
                   onSuggestReroute={rerouteFlight}
                   onDivertToAlternate={divertFlight}
+                />
+              ) : null
+            }
+            airportContent={
+              resolvedSelectedAirport ? (
+                <AirportCard
+                  embedded
+                  airport={resolvedSelectedAirport}
+                  onClose={handleCloseAirport}
                 />
               ) : null
             }

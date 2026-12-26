@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { fetchAirportMetar } from '../lib/api';
+import { getAirportCategoryColor } from '../lib/airportWeather';
 import {
   generateMercatorGridGeoJson,
   latLonToTile,
@@ -18,10 +18,6 @@ import type {
   SigmetHazard,
   TrackableAsset,
 } from '../types/dispatch';
-import {
-  buildAirportCalloutHtml,
-  getAirportCategoryColor,
-} from './map/airportCallout';
 import {
   buildAirportGeoJson,
   buildFlightGeoJson,
@@ -147,7 +143,6 @@ export function MapCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
-  const metarAbortRef = useRef<AbortController | null>(null);
   const styleReadyRef = useRef(false);
   const forcedMercatorRef = useRef(false);
   const animationRunIdRef = useRef(0);
@@ -188,7 +183,7 @@ export function MapCanvas({
   selectedTileFilterRef.current = selectedTileFilter;
   bottomInsetPxRef.current = bottomInsetPx;
 
-  const getFitPadding = (forFlight = false) =>
+  const getFitPadding = (hasFloatingCard = false) =>
     window.innerWidth <= 860
       ? {
           top: 118,
@@ -196,9 +191,9 @@ export function MapCanvas({
           bottom: Math.max(96, (bottomInsetPxRef.current ?? 84) + 24),
           left: 24,
         }
-      : forFlight && window.innerWidth >= 1120
+      : hasFloatingCard && window.innerWidth >= 1120
         ? { top: 112, right: 432, bottom: 90, left: 340 }
-        : forFlight
+        : hasFloatingCard
           ? { top: 112, right: 260, bottom: 100, left: 260 }
           : { top: 120, right: 250, bottom: 140, left: 340 };
   sigmetsRef.current = sigmets;
@@ -220,37 +215,9 @@ export function MapCanvas({
   };
 
   const clearMarker = () => {
-    if (metarAbortRef.current) {
-      metarAbortRef.current.abort();
-      metarAbortRef.current = null;
-    }
     if (markerRef.current) {
       markerRef.current.remove();
       markerRef.current = null;
-    }
-  };
-
-  const renderAirportElement = (
-    el: HTMLDivElement,
-    ap: AirportStation,
-    loadingMetar: boolean,
-  ) => {
-    const catColor = getAirportCategoryColor(ap);
-    el.innerHTML = `
-      <div class="location-marker-ring" style="border-color:${catColor};background:${catColor}33;"></div>
-      <div class="location-marker-dot" style="background:${catColor};"></div>
-      ${buildAirportCalloutHtml(ap, loadingMetar)}
-    `;
-    const callout = el.querySelector('.airport-callout');
-    if (callout) {
-      callout.addEventListener('click', (e) => e.stopPropagation());
-    }
-    const closeBtn = el.querySelector('.airport-callout-close');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        clearMarker();
-      });
     }
   };
 
@@ -263,24 +230,13 @@ export function MapCanvas({
     el.className = 'location-marker-wrap';
 
     if (airport) {
-      const shouldFetchMetar = !airport.metar;
-      renderAirportElement(el, airport, shouldFetchMetar);
-
-      if (shouldFetchMetar) {
-        const controller = new AbortController();
-        metarAbortRef.current = controller;
-        void fetchAirportMetar(airport.icao, controller.signal)
-          .then((metar) => {
-            if (controller.signal.aborted || metarAbortRef.current !== controller) return;
-            metarAbortRef.current = null;
-            renderAirportElement(el, metar ? { ...airport, metar } : airport, false);
-          })
-          .catch(() => {
-            if (controller.signal.aborted || metarAbortRef.current !== controller) return;
-            metarAbortRef.current = null;
-            renderAirportElement(el, airport, false);
-          });
-      }
+      const catColor = getAirportCategoryColor(airport);
+      const shortTag = `${airport.icao}${airport.iata ? ` (${airport.iata})` : ''}`;
+      el.innerHTML = `
+        <div class="location-marker-ring" style="border-color:${catColor};background:${catColor}33;"></div>
+        <div class="location-marker-dot" style="background:${catColor};"></div>
+        <div class="location-marker-tag">${escapeHtml(shortTag)}</div>
+      `;
     } else {
       el.innerHTML = `
         <div class="location-marker-ring"></div>
@@ -821,7 +777,7 @@ export function MapCanvas({
       airport?: AirportStation,
     ) => {
       const bounds = tileToBounds(tile);
-      const fitPadding = getFitPadding(isFlight);
+      const fitPadding = getFitPadding(isFlight || Boolean(airport));
 
       if (!isFlight) {
         setMarker(lat, lon, label, airport);
@@ -956,7 +912,7 @@ export function MapCanvas({
         }
         onPhaseChangeRef.current('focused', `Focused on ${label}`);
       } else {
-        const fitPadding = getFitPadding(isFlight);
+        const fitPadding = getFitPadding(isFlight || Boolean(airport));
 
         if (!isFlight) {
           applySelectionHighlight(tile);
