@@ -1,4 +1,4 @@
-import { CloudRain, Globe, Loader2, Palette, Plane } from 'lucide-react';
+import { CloudRain, Gauge, Globe, Loader2, Plane } from 'lucide-react';
 import { getStandaloneSignInUrl } from '../lib/firebase';
 import { LandingGlobeBackdrop } from './LandingGlobeBackdrop';
 
@@ -34,7 +34,7 @@ function GoogleGlyph() {
 
 const FEATURE_PILLS = [
   { icon: Plane, label: 'Live Flights' },
-  { icon: Palette, label: 'Altitude Colors' },
+  { icon: Gauge, label: 'Altitude Aware' },
   { icon: CloudRain, label: 'Storms & Radar' },
   { icon: Globe, label: '3D Globe' },
 ];
