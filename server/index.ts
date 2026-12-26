@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
+import { requireAuth } from './authMiddleware.js';
 import { lookupAircraftMedia } from './aircraftPhotoService.js';
 import {
   getAviationWeather,
@@ -98,7 +99,7 @@ app.get('/api/health', async (_req, res) => {
 });
 
 // List available local .pmtiles archives
-app.get('/api/tilesets', async (_req, res) => {
+app.get('/api/tilesets', requireAuth, async (_req, res) => {
   try {
     const tilesets = await protomaps.listTilesets();
     res.json({
@@ -229,7 +230,7 @@ app.get('/basemap-assets/fonts/:fontstack/:range.pbf', async (req, res) => {
 });
 
 // Forward geocoding: place name / city / coordinates -> location(s)
-app.get('/api/geocode', async (req, res) => {
+app.get('/api/geocode', requireAuth, async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q : '';
   const limitRaw = typeof req.query.limit === 'string' ? Number.parseInt(req.query.limit, 10) : 6;
   const limit = Number.isNaN(limitRaw) ? 6 : Math.min(Math.max(limitRaw, 1), 10);
@@ -248,7 +249,7 @@ app.get('/api/geocode', async (req, res) => {
 });
 
 // Reverse geocoding: lat/lon -> human-readable location
-app.get('/api/reverse', async (req, res) => {
+app.get('/api/reverse', requireAuth, async (req, res) => {
   const lat = Number.parseFloat(String(req.query.lat ?? ''));
   const lon = Number.parseFloat(String(req.query.lon ?? ''));
 
@@ -266,7 +267,7 @@ app.get('/api/reverse', async (req, res) => {
 });
 
 // Live ADS-B flights (adsb.lol + routeset enrichment, cached every 10s)
-app.get('/api/aviation/flights', async (req, res) => {
+app.get('/api/aviation/flights', requireAuth, async (req, res) => {
   try {
     const carriersRaw = typeof req.query.carriers === 'string' ? req.query.carriers : '';
     const carriers = carriersRaw
@@ -286,9 +287,9 @@ app.get('/api/aviation/flights', async (req, res) => {
 });
 
 // On-demand flight route lookup (adsbdb.com primary + hexdb.io fallback, validated against position/heading)
-app.get('/api/aviation/route/:callsign', async (req, res) => {
+app.get('/api/aviation/route/:callsign', requireAuth, async (req, res) => {
   try {
-    const callsign = req.params.callsign.trim().toUpperCase();
+    const callsign = String(req.params.callsign ?? '').trim().toUpperCase();
     if (!/^[A-Z0-9]{3,10}$/.test(callsign)) {
       res.status(400).json({ error: 'Invalid callsign' });
       return;
@@ -337,9 +338,9 @@ app.get('/api/aviation/route/:callsign', async (req, res) => {
 });
 
 // On-demand aircraft photo & model metadata (Planespotters livery + adsbdb model + Wikipedia type fallback)
-app.get('/api/aviation/aircraft/:hex', async (req, res) => {
+app.get('/api/aviation/aircraft/:hex', requireAuth, async (req, res) => {
   try {
-    const hex = req.params.hex.trim().toLowerCase();
+    const hex = String(req.params.hex ?? '').trim().toLowerCase();
     if (!/^[a-z0-9-]{2,24}$/.test(hex)) {
       res.status(400).json({ error: 'Invalid aircraft identifier' });
       return;
@@ -355,9 +356,9 @@ app.get('/api/aviation/aircraft/:hex', async (req, res) => {
 });
 
 // On-demand single-airport METAR lookup (for non-hub route endpoints)
-app.get('/api/aviation/metar/:icao', async (req, res) => {
+app.get('/api/aviation/metar/:icao', requireAuth, async (req, res) => {
   try {
-    const icao = req.params.icao.trim().toUpperCase();
+    const icao = String(req.params.icao ?? '').trim().toUpperCase();
     if (!/^[A-Z0-9]{3,4}$/.test(icao)) {
       res.status(400).json({ error: 'Invalid ICAO code' });
       return;
@@ -371,7 +372,7 @@ app.get('/api/aviation/metar/:icao', async (req, res) => {
 });
 
 // Live Aviation Weather: METARs, global SIGMETs, RainViewer radar meta & airport catalog
-app.get('/api/aviation/weather', async (_req, res) => {
+app.get('/api/aviation/weather', requireAuth, async (_req, res) => {
   try {
     const payload = await getAviationWeather();
     res.setHeader('Cache-Control', 'public, max-age=60');

@@ -1,5 +1,6 @@
 import { MAJOR_AIRPORTS, findAirportByCode } from '../../shared/airports';
 import { WORLD_PLACES, type OfflinePlace } from '../../shared/worldCities';
+import { getCurrentIdToken } from './firebase';
 import type {
   AircraftMediaResponse,
   AirportRef,
@@ -170,11 +171,28 @@ function clientOfflineReverse(lat: number, lon: number): GeocodeResult {
   };
 }
 
+async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const token = await getCurrentIdToken(false);
+  const headers = new Headers(init.headers);
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(input, { ...init, headers });
+  if (res.status === 401 && token) {
+    const refreshed = await getCurrentIdToken(true);
+    if (refreshed) {
+      headers.set('Authorization', `Bearer ${refreshed}`);
+      return fetch(input, { ...init, headers });
+    }
+  }
+  return res;
+}
+
 export async function fetchTilesets(): Promise<{
   tilesDir: string;
   tilesets: TilesetSummary[];
 }> {
-  const res = await fetch('/api/tilesets');
+  const res = await authFetch('/api/tilesets');
   if (!res.ok) {
     throw new Error(`Failed to fetch local Protomaps tilesets (${res.status})`);
   }
@@ -190,7 +208,7 @@ export async function geocodeLocation(
   if (!trimmed) return [];
 
   try {
-    const res = await fetch(
+    const res = await authFetch(
       `/api/geocode?q=${encodeURIComponent(trimmed)}&limit=${limit}`,
       { signal },
     );
@@ -213,7 +231,7 @@ export async function reverseGeocodePoint(
   signal?: AbortSignal,
 ): Promise<GeocodeResult> {
   try {
-    const res = await fetch(
+    const res = await authFetch(
       `/api/reverse?lat=${encodeURIComponent(lat.toFixed(6))}&lon=${encodeURIComponent(lon.toFixed(6))}`,
       { signal },
     );
@@ -236,7 +254,7 @@ export async function fetchLiveFlights(
   const params = new URLSearchParams();
   if (carriers.length > 0) params.set('carriers', carriers.join(','));
   if (includeAll) params.set('all', 'true');
-  const res = await fetch(`/api/aviation/flights?${params.toString()}`, { signal });
+  const res = await authFetch(`/api/aviation/flights?${params.toString()}`, { signal });
   if (!res.ok) {
     throw new Error(`Live ADS-B feed error (${res.status})`);
   }
@@ -247,7 +265,7 @@ export async function fetchAviationWeather(
   signal?: AbortSignal,
 ): Promise<AviationWeatherPayload> {
   try {
-    const res = await fetch('/api/aviation/weather', { signal });
+    const res = await authFetch('/api/aviation/weather', { signal });
     if (res.ok) {
       return await res.json();
     }
@@ -296,7 +314,7 @@ export async function fetchFlightRoute(
       }
     }
     const qs = params.toString();
-    const res = await fetch(
+    const res = await authFetch(
       `/api/aviation/route/${encodeURIComponent(callsign.trim().toUpperCase())}${qs ? `?${qs}` : ''}`,
       { signal },
     );
@@ -326,7 +344,7 @@ export async function fetchAircraftMedia(
     if (meta?.reg) params.set('reg', meta.reg);
     if (meta?.type) params.set('type', meta.type);
     const qs = params.toString();
-    const res = await fetch(
+    const res = await authFetch(
       `/api/aviation/aircraft/${encodeURIComponent(cleanHex)}${qs ? `?${qs}` : ''}`,
       { signal },
     );
@@ -359,7 +377,7 @@ export async function fetchAirportMetar(
   }
 
   try {
-    const res = await fetch(`/api/aviation/metar/${encodeURIComponent(clean)}`, { signal });
+    const res = await authFetch(`/api/aviation/metar/${encodeURIComponent(clean)}`, { signal });
     if (!res.ok) return null;
     const data = (await res.json()) as { icao: string; metar: MetarReport | null };
     const metar = data.metar ?? null;

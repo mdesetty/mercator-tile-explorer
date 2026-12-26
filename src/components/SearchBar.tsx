@@ -17,6 +17,7 @@ import { latLonToTile } from '../lib/mercator';
 import { isSpeechSupported, startVoiceRecognition } from '../lib/speech';
 import type { OpsMode, SimulatorScenarioId, TrackableAsset } from '../types/dispatch';
 import type { AnimationPhase, ProjectionMode } from './MapCanvas';
+import { UserMenu } from './UserMenu';
 
 const QUICK_COMMANDS = [
   'KJFK',
@@ -214,27 +215,30 @@ export function SearchBar({
           </span>
         </div>
 
-        <div className="mode-switch" role="tablist" aria-label="Operations data mode">
-          <button
-            id="mode-live-btn"
-            type="button"
-            role="tab"
-            aria-selected={opsMode === 'live'}
-            className={`mode-btn ${opsMode === 'live' ? 'active' : ''}`}
-            onClick={() => onOpsModeChange('live')}
-          >
-            Live ADS-B
-          </button>
-          <button
-            id="mode-simulator-btn"
-            type="button"
-            role="tab"
-            aria-selected={opsMode === 'simulator'}
-            className={`mode-btn ${opsMode === 'simulator' ? 'active sim' : ''}`}
-            onClick={() => onOpsModeChange('simulator')}
-          >
-            Simulator
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, pointerEvents: 'auto' }}>
+          <div className="mode-switch" role="tablist" aria-label="Operations data mode">
+            <button
+              id="mode-live-btn"
+              type="button"
+              role="tab"
+              aria-selected={opsMode === 'live'}
+              className={`mode-btn ${opsMode === 'live' ? 'active' : ''}`}
+              onClick={() => onOpsModeChange('live')}
+            >
+              Live ADS-B
+            </button>
+            <button
+              id="mode-simulator-btn"
+              type="button"
+              role="tab"
+              aria-selected={opsMode === 'simulator'}
+              className={`mode-btn ${opsMode === 'simulator' ? 'active sim' : ''}`}
+              onClick={() => onOpsModeChange('simulator')}
+            >
+              Simulator
+            </button>
+          </div>
+          <UserMenu />
         </div>
       </div>
 
