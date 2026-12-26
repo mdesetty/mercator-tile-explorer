@@ -882,3 +882,36 @@ export async function getAviationWeather(): Promise<AviationWeatherPayload> {
   }
   return weatherFetchInFlight;
 }
+
+const singleMetarCache = new Map<string, { metar: MetarReport | null; fetchedAtMs: number }>();
+
+export async function lookupAirportMetar(rawIcao: string): Promise<MetarReport | null> {
+  const icao = rawIcao.trim().toUpperCase();
+  if (!icao) return null;
+  const now = Date.now();
+
+  if (cachedWeather && now - weatherFetchedAtMs < WEATHER_CACHE_TTL_MS) {
+    const known = cachedWeather.airports.find((a) => a.icao === icao);
+    if (known?.metar) return known.metar;
+  }
+
+  const cached = singleMetarCache.get(icao);
+  if (cached && now - cached.fetchedAtMs < WEATHER_CACHE_TTL_MS) {
+    return cached.metar;
+  }
+
+  try {
+    const raw = await fetchJson<RawMetarItem[]>(
+      `https://aviationweather.gov/api/data/metar?ids=${encodeURIComponent(icao)}&format=json`,
+      undefined,
+      4500,
+    );
+    const metarMap = parseMetarMap(raw);
+    const metar = metarMap.get(icao) ?? null;
+    singleMetarCache.set(icao, { metar, fetchedAtMs: now });
+    return metar;
+  } catch {
+    singleMetarCache.set(icao, { metar: null, fetchedAtMs: now });
+    return null;
+  }
+}

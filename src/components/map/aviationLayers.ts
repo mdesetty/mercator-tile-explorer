@@ -149,12 +149,28 @@ export function buildSelectedRouteGeoJson(selectedFlight: TrackableAsset | undef
       endpointFeatures.push(
         {
           type: 'Feature',
-          properties: { role: 'origin', label: `DEP · ${f.origin.icao}` },
+          properties: {
+            role: 'origin',
+            label: `DEP · ${f.origin.icao}`,
+            icao: f.origin.icao,
+            iata: f.origin.iata || '',
+            name: f.origin.name || f.origin.icao,
+            lat: f.origin.lat,
+            lon: f.origin.lon,
+          },
           geometry: { type: 'Point', coordinates: [f.origin.lon, f.origin.lat] },
         },
         {
           type: 'Feature',
-          properties: { role: 'destination', label: `ARR · ${f.destination.icao}` },
+          properties: {
+            role: 'destination',
+            label: `ARR · ${f.destination.icao}`,
+            icao: f.destination.icao,
+            iata: f.destination.iata || '',
+            name: f.destination.name || f.destination.icao,
+            lat: f.destination.lat,
+            lon: f.destination.lon,
+          },
           geometry: { type: 'Point', coordinates: [f.destination.lon, f.destination.lat] },
         },
       );

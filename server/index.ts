@@ -8,6 +8,7 @@ import { lookupAircraftMedia } from './aircraftPhotoService.js';
 import {
   getAviationWeather,
   getLiveFlights,
+  lookupAirportMetar,
   lookupFlightRoute,
   validateAndOrientRoute,
 } from './aviationService.js';
@@ -348,6 +349,22 @@ app.get('/api/aviation/aircraft/:hex', async (req, res) => {
     const media = await lookupAircraftMedia({ hex, reg, type });
     res.setHeader('Cache-Control', media.photoUrl ? 'public, max-age=3600' : 'public, max-age=300');
     res.json(media);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// On-demand single-airport METAR lookup (for non-hub route endpoints)
+app.get('/api/aviation/metar/:icao', async (req, res) => {
+  try {
+    const icao = req.params.icao.trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(icao)) {
+      res.status(400).json({ error: 'Invalid ICAO code' });
+      return;
+    }
+    const metar = await lookupAirportMetar(icao);
+    res.setHeader('Cache-Control', 'public, max-age=180');
+    res.json({ icao, metar });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

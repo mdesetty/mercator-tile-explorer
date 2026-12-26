@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { fetchAirportMetar } from '../lib/api';
 import {
   generateMercatorGridGeoJson,
   latLonToTile,
@@ -142,6 +143,7 @@ export function MapCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  const metarAbortRef = useRef<AbortController | null>(null);
   const styleReadyRef = useRef(false);
   const forcedMercatorRef = useRef(false);
   const animationRunIdRef = useRef(0);
@@ -208,9 +210,37 @@ export function MapCanvas({
   };
 
   const clearMarker = () => {
+    if (metarAbortRef.current) {
+      metarAbortRef.current.abort();
+      metarAbortRef.current = null;
+    }
     if (markerRef.current) {
       markerRef.current.remove();
       markerRef.current = null;
+    }
+  };
+
+  const renderAirportElement = (
+    el: HTMLDivElement,
+    ap: AirportStation,
+    loadingMetar: boolean,
+  ) => {
+    const catColor = getAirportCategoryColor(ap);
+    el.innerHTML = `
+      <div class="location-marker-ring" style="border-color:${catColor};background:${catColor}33;"></div>
+      <div class="location-marker-dot" style="background:${catColor};"></div>
+      ${buildAirportCalloutHtml(ap, loadingMetar)}
+    `;
+    const callout = el.querySelector('.airport-callout');
+    if (callout) {
+      callout.addEventListener('click', (e) => e.stopPropagation());
+    }
+    const closeBtn = el.querySelector('.airport-callout-close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        clearMarker();
+      });
     }
   };
 
@@ -223,22 +253,23 @@ export function MapCanvas({
     el.className = 'location-marker-wrap';
 
     if (airport) {
-      const catColor = getAirportCategoryColor(airport);
-      el.innerHTML = `
-        <div class="location-marker-ring" style="border-color:${catColor};background:${catColor}33;"></div>
-        <div class="location-marker-dot" style="background:${catColor};"></div>
-        ${buildAirportCalloutHtml(airport)}
-      `;
-      const callout = el.querySelector('.airport-callout');
-      if (callout) {
-        callout.addEventListener('click', (e) => e.stopPropagation());
-      }
-      const closeBtn = el.querySelector('.airport-callout-close');
-      if (closeBtn) {
-        closeBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          clearMarker();
-        });
+      const shouldFetchMetar = !airport.metar;
+      renderAirportElement(el, airport, shouldFetchMetar);
+
+      if (shouldFetchMetar) {
+        const controller = new AbortController();
+        metarAbortRef.current = controller;
+        void fetchAirportMetar(airport.icao, controller.signal)
+          .then((metar) => {
+            if (controller.signal.aborted || metarAbortRef.current !== controller) return;
+            metarAbortRef.current = null;
+            renderAirportElement(el, metar ? { ...airport, metar } : airport, false);
+          })
+          .catch(() => {
+            if (controller.signal.aborted || metarAbortRef.current !== controller) return;
+            metarAbortRef.current = null;
+            renderAirportElement(el, airport, false);
+          });
       }
     } else {
       el.innerHTML = `
@@ -470,6 +501,8 @@ export function MapCanvas({
           'aviation-flights-layer',
           'aviation-airports-circle',
           'aviation-airports-label',
+          'aviation-route-endpoints-circle',
+          'aviation-route-endpoints-label',
         ].filter((id) => Boolean(map.getLayer(id))),
       });
       map.getCanvas().style.cursor = hitFeatures.length > 0 ? 'pointer' : '';
@@ -512,20 +545,41 @@ export function MapCanvas({
         }
       }
 
-      // 2. Check if user clicked an airport METAR station or ICAO label
-      const airportLayers = ['aviation-airports-circle', 'aviation-airports-label'].filter((id) =>
-        Boolean(map.getLayer(id)),
-      );
+      // 2. Check if user clicked an airport METAR station, ICAO label, or route DEP/ARR endpoint
+      const airportLayers = [
+        'aviation-airports-circle',
+        'aviation-airports-label',
+        'aviation-route-endpoints-circle',
+        'aviation-route-endpoints-label',
+      ].filter((id) => Boolean(map.getLayer(id)));
       if (airportLayers.length > 0) {
         const hitAirports = map.queryRenderedFeatures(e.point, {
           layers: airportLayers,
         });
         if (hitAirports.length > 0) {
-          const icao = String(hitAirports[0].properties?.icao || '');
-          const match = airportsRef.current.find((a) => a.icao === icao);
-          if (match) {
-            onSelectAirportRef.current(match);
-            return;
+          const props = hitAirports[0].properties || {};
+          const icao = String(props.icao || '').trim().toUpperCase();
+          if (icao) {
+            const match = airportsRef.current.find((a) => a.icao === icao);
+            if (match) {
+              onSelectAirportRef.current(match);
+              return;
+            }
+            const lat = Number(props.lat);
+            const lon = Number(props.lon);
+            if (Number.isFinite(lat) && Number.isFinite(lon)) {
+              onSelectAirportRef.current({
+                icao,
+                iata: props.iata ? String(props.iata) : undefined,
+                name: props.name ? String(props.name) : icao,
+                city: '',
+                country: '',
+                lat,
+                lon,
+                runwayMaxFt: 0,
+              });
+              return;
+            }
           }
         }
       }
@@ -895,7 +949,7 @@ export function MapCanvas({
           if (animationRunIdRef.current !== runId) return;
 
           onPhaseChangeRef.current('zooming', `Transitioning to 2D map (${label})…`);
-          await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1350);
+          await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1350, airport);
           if (animationRunIdRef.current !== runId) return;
         } else if (isFlight) {
           // Already in 2D: smoothly pan directly to the selected flight without bouncing to 3D
@@ -917,7 +971,7 @@ export function MapCanvas({
           const dLon = rawDLon > 180 ? 360 - rawDLon : rawDLon;
           const distDeg = Math.hypot(dLon, cur.lat - tileCenter.lat);
           if (distDeg > 10) {
-            await zoomIntoTileAs2D(tile, lat, lon, label, false, 780);
+            await zoomIntoTileAs2D(tile, lat, lon, label, false, 780, airport);
             if (animationRunIdRef.current !== runId) return;
           }
         }

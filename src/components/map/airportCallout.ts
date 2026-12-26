@@ -61,13 +61,21 @@ function formatUtcTime(reportTime?: string): string | null {
   return `${hh}:${mm}Z`;
 }
 
-export function buildAirportCalloutHtml(airport: AirportStation): string {
+export function buildAirportCalloutHtml(
+  airport: AirportStation,
+  loadingMetar = false,
+): string {
   const color = getAirportCategoryColor(airport);
-  const desc = getAirportCategoryDesc(airport);
+  const desc =
+    !airport.metar && loadingMetar
+      ? 'Fetching live METAR report'
+      : getAirportCategoryDesc(airport);
   const catLabel =
     airport.metar?.fltCat && airport.metar.fltCat !== 'UNKNOWN'
       ? airport.metar.fltCat
-      : 'NO METAR';
+      : loadingMetar
+        ? 'LOADING'
+        : 'NO METAR';
   const catBg = hexToRgba(color, 0.2);
   const catBorder = hexToRgba(color, 0.55);
 
@@ -91,8 +99,10 @@ export function buildAirportCalloutHtml(airport: AirportStation): string {
         </div>
         <div class="airport-callout-raw-code">${escapeHtml(airport.metar.rawOb.trim())}</div>
       </div>`
-    : `<div class="airport-callout-empty">No live METAR report available</div>`;
+    : `<div class="airport-callout-empty">${loadingMetar ? 'Loading live METAR…' : 'No live METAR report available'}</div>`;
 
+  const runwayDisplay =
+    airport.runwayMaxFt > 0 ? `${airport.runwayMaxFt.toLocaleString()} ft` : '—';
   const dialogLabel = `${airport.icao} ${airport.name} airport details`;
 
   return `<div class="airport-callout" role="dialog" aria-label="${escapeHtml(dialogLabel)}">
@@ -130,7 +140,7 @@ export function buildAirportCalloutHtml(airport: AirportStation): string {
       </div>
       <div class="airport-callout-cell">
         <div class="airport-callout-key">Max Runway</div>
-        <div class="airport-callout-val">${escapeHtml(`${airport.runwayMaxFt.toLocaleString()} ft`)}</div>
+        <div class="airport-callout-val">${escapeHtml(runwayDisplay)}</div>
       </div>
     </div>
     ${wxHtml}

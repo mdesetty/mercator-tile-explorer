@@ -5,6 +5,7 @@ import type {
   AirportRef,
   AviationWeatherPayload,
   LiveFlightsResponse,
+  MetarReport,
 } from '../types/dispatch';
 
 export interface TilesetSummary {
@@ -333,6 +334,37 @@ export async function fetchAircraftMedia(
     const data = (await res.json()) as AircraftMediaResponse;
     aircraftMediaClientCache.set(key, data);
     return data;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    return null;
+  }
+}
+
+const METAR_CLIENT_TTL_MS = 180_000;
+const airportMetarClientCache = new Map<
+  string,
+  { metar: MetarReport | null; fetchedAtMs: number }
+>();
+
+export async function fetchAirportMetar(
+  icao: string,
+  signal?: AbortSignal,
+): Promise<MetarReport | null> {
+  const clean = icao.trim().toUpperCase();
+  if (!clean) return null;
+  const now = Date.now();
+  const cached = airportMetarClientCache.get(clean);
+  if (cached && now - cached.fetchedAtMs < METAR_CLIENT_TTL_MS) {
+    return cached.metar;
+  }
+
+  try {
+    const res = await fetch(`/api/aviation/metar/${encodeURIComponent(clean)}`, { signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { icao: string; metar: MetarReport | null };
+    const metar = data.metar ?? null;
+    airportMetarClientCache.set(clean, { metar, fetchedAtMs: now });
+    return metar;
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
     return null;
