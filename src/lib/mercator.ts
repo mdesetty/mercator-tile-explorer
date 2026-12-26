@@ -7,6 +7,17 @@ import type {
 } from 'geojson';
 
 export const MAX_MERCATOR_LAT = 85.05112877980659;
+export const MIN_GRID_ZOOM = 2;
+export const MAX_GRID_ZOOM = 15;
+
+/**
+ * Matches the Web Mercator tile-grid zoom level (Z) directly to the current
+ * MapLibre camera zoom so grid cells stay a readable size as you zoom in/out.
+ */
+export function mapZoomToGridZoom(mapZoom: number): number {
+  if (!Number.isFinite(mapZoom)) return MIN_GRID_ZOOM;
+  return Math.max(MIN_GRID_ZOOM, Math.min(MAX_GRID_ZOOM, Math.round(mapZoom)));
+}
 
 export interface TileCoord {
   z: number;

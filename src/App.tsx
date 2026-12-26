@@ -25,8 +25,9 @@ import {
   type GeocodeResult,
   type TilesetSummary,
 } from './lib/api';
+import { GLOBE_WORLD_ZOOM } from './components/map/constants';
 import { runDispatchCommand } from './lib/dispatchCommandRunner';
-import { latLonToTile, tileToCenter, type TileCoord } from './lib/mercator';
+import { latLonToTile, mapZoomToGridZoom, type TileCoord } from './lib/mercator';
 import { loadPrefs, savePrefs } from './lib/prefs';
 import {
   applyDiversion,
@@ -54,7 +55,7 @@ export function App() {
   const [projectionMode, setProjectionMode] = useState<ProjectionMode>('globe');
 
   // Grid & aviation overlay toggles
-  const [gridZoom, setGridZoom] = useState<number>(4);
+  const [gridZoom, setGridZoom] = useState<number>(() => mapZoomToGridZoom(GLOBE_WORLD_ZOOM));
   const [showGrid, setShowGrid] = useState<boolean>(initialPrefs.showGrid ?? true);
   const [showTileLabels, setShowTileLabels] = useState<boolean>(initialPrefs.showTileLabels ?? false);
   const [showTileCard, setShowTileCard] = useState<boolean>(initialPrefs.showTileCard ?? false);
@@ -461,25 +462,6 @@ export function App() {
     });
   }, []);
 
-  const handleGridZoomChange = useCallback((nextZ: number) => {
-    setGridZoom(nextZ);
-    setSelectedTileFilter((prev) => {
-      if (!prev) return null;
-      const center = tileToCenter(prev);
-      return latLonToTile(center.lat, center.lon, nextZ);
-    });
-    setSelection((prev) => {
-      if (!prev) return null;
-      const updatedTile = latLonToTile(prev.lat, prev.lon, nextZ);
-      return {
-        ...prev,
-        id: nextSelectionIdRef.current++,
-        tile: updatedTile,
-        animateFromWorld: false,
-      };
-    });
-  }, []);
-
   const handleReplayAnimation = useCallback(() => {
     if (selectedFlight) {
       handleSelectFlight(selectedFlight, true);
@@ -554,6 +536,7 @@ export function App() {
         onHoverChange={setHoverInfo}
         onPhaseChange={handlePhaseChange}
         onProjectionChange={setProjectionMode}
+        onGridZoomChange={setGridZoom}
       />
 
       <SearchBar
@@ -607,7 +590,6 @@ export function App() {
 
           <MapControls
             gridZoom={gridZoom}
-            onGridZoomChange={handleGridZoomChange}
             showGrid={showGrid}
             onToggleGrid={() => setShowGrid((prev) => !prev)}
             showTileLabels={showTileLabels}
@@ -730,7 +712,6 @@ export function App() {
             onClearTileFilter={handleClearTileFilter}
             onCloseFlight={handleCloseFlight}
             gridZoom={gridZoom}
-            onGridZoomChange={handleGridZoomChange}
             showGrid={showGrid}
             onToggleGrid={() => setShowGrid((prev) => !prev)}
             showTileLabels={showTileLabels}

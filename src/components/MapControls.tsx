@@ -5,17 +5,14 @@ import {
   Globe,
   Grid3X3,
   Layers,
-  Minus,
   Palette,
   PanelBottom,
-  Plus,
   RadioTower,
   Tag,
 } from 'lucide-react';
 import type { TilesetSummary } from '../lib/api';
 import type { BasemapTheme, ProjectionMode } from './MapCanvas';
 
-const ZOOM_PRESETS = [3, 4, 5, 6];
 const THEMES: { id: BasemapTheme; label: string }[] = [
   { id: 'dark', label: 'Dark' },
   { id: 'light', label: 'Light' },
@@ -25,7 +22,6 @@ const THEMES: { id: BasemapTheme; label: string }[] = [
 
 interface MapControlsProps {
   gridZoom: number;
-  onGridZoomChange: (z: number) => void;
   showGrid: boolean;
   onToggleGrid: () => void;
   showTileLabels: boolean;
@@ -59,7 +55,6 @@ function formatBytes(bytes: number): string {
 
 export function MapControls({
   gridZoom,
-  onGridZoomChange,
   showGrid,
   onToggleGrid,
   showTileLabels,
@@ -85,57 +80,23 @@ export function MapControls({
 }: MapControlsProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const tilesPerAxis = Math.pow(2, gridZoom);
+  const tilesPerAxis = Math.pow(2, gridZoom).toLocaleString();
   const activeTileset = tilesets.find((t) => t.id === activeTilesetId);
 
   return (
     <aside className="controls-stack" aria-label="Map, sector grid, and aviation weather controls">
-      <div className="panel zoom-control-card">
+      <div
+        className={`panel zoom-control-card${showGrid ? '' : ' is-off'}`}
+        title="Tile grid zoom automatically matches the map zoom level as you zoom in or out"
+      >
         <div className="control-header">
-          <span className="control-label">Sector Grid Z</span>
-          <span className="control-meta">
-            Z{gridZoom} · {tilesPerAxis}×{tilesPerAxis}
+          <span className="control-label">Grid Level</span>
+          <span className="control-meta zoom-auto-meta">
+            <span>
+              Z{gridZoom} · {tilesPerAxis}×{tilesPerAxis}
+            </span>
+            <span className="auto-badge">Auto</span>
           </span>
-        </div>
-
-        <div className="zoom-stepper">
-          <button
-            id="grid-zoom-minus"
-            type="button"
-            className="stepper-btn"
-            disabled={gridZoom <= 2}
-            onClick={() => onGridZoomChange(Math.max(2, gridZoom - 1))}
-            title="Coarser tile grid (Z-1)"
-            aria-label="Decrease grid zoom level"
-          >
-            <Minus size={14} />
-          </button>
-
-          <div className="zoom-presets">
-            {ZOOM_PRESETS.map((z) => (
-              <button
-                key={z}
-                id={`grid-zoom-preset-${z}`}
-                type="button"
-                className={`zoom-pill ${gridZoom === z ? 'active' : ''}`}
-                onClick={() => onGridZoomChange(z)}
-              >
-                Z{z}
-              </button>
-            ))}
-          </div>
-
-          <button
-            id="grid-zoom-plus"
-            type="button"
-            className="stepper-btn"
-            disabled={gridZoom >= 10}
-            onClick={() => onGridZoomChange(Math.min(10, gridZoom + 1))}
-            title="Finer tile grid (Z+1)"
-            aria-label="Increase grid zoom level"
-          >
-            <Plus size={14} />
-          </button>
         </div>
       </div>
 

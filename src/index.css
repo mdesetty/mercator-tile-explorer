@@ -480,15 +480,20 @@ body,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   min-width: 210px;
+  transition: opacity 160ms ease;
+}
+
+.zoom-control-card.is-off {
+  opacity: 0.62;
 }
 
 .control-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 
 .control-label {
@@ -502,69 +507,29 @@ body,
 .control-meta {
   font-family: var(--font-mono);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink-secondary);
 }
 
-.zoom-stepper {
-  display: flex;
+.zoom-auto-meta {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.stepper-btn {
+.auto-badge {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  color: var(--ink);
-  cursor: pointer;
-  transition: all 140ms ease;
-}
-
-.stepper-btn:hover:not(:disabled) {
-  border-color: var(--accent-border);
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
   background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-.stepper-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.zoom-presets {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-}
-
-.zoom-pill {
-  height: 30px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: all 130ms ease;
-}
-
-.zoom-pill:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.zoom-pill.active {
-  background: var(--accent);
-  color: #ffffff;
+  font-family: inherit;
+  font-size: 9.5px;
   font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
 }
 
 .toolbar-row {

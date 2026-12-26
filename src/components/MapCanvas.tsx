@@ -5,6 +5,7 @@ import { fetchAirportMetar } from '../lib/api';
 import {
   generateMercatorGridGeoJson,
   latLonToTile,
+  mapZoomToGridZoom,
   tileToBounds,
   tileToCenter,
   tileToLabelFeature,
@@ -111,6 +112,7 @@ interface MapCanvasProps {
   onHoverChange: (info: HoverInfo | null) => void;
   onPhaseChange: (phase: AnimationPhase, detail?: string) => void;
   onProjectionChange: (mode: ProjectionMode) => void;
+  onGridZoomChange: (gridZoom: number) => void;
 }
 
 export function MapCanvas({
@@ -139,6 +141,7 @@ export function MapCanvas({
   onHoverChange,
   onPhaseChange,
   onProjectionChange,
+  onGridZoomChange,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -170,6 +173,7 @@ export function MapCanvas({
   const onHoverChangeRef = useRef(onHoverChange);
   const onPhaseChangeRef = useRef(onPhaseChange);
   const onProjectionChangeRef = useRef(onProjectionChange);
+  const onGridZoomChangeRef = useRef(onGridZoomChange);
 
   gridZoomRef.current = gridZoom;
   showGridRef.current = showGrid;
@@ -201,6 +205,7 @@ export function MapCanvas({
   onHoverChangeRef.current = onHoverChange;
   onPhaseChangeRef.current = onPhaseChange;
   onProjectionChangeRef.current = onProjectionChange;
+  onGridZoomChangeRef.current = onGridZoomChange;
 
   const stopPulse = () => {
     if (pulseFrameRef.current !== null) {
@@ -295,6 +300,17 @@ export function MapCanvas({
     if (mode !== lastReportedProjectionRef.current) {
       lastReportedProjectionRef.current = mode;
       onProjectionChangeRef.current(mode);
+    }
+  };
+
+  const syncGridZoomForCamera = (zoom: number, redrawNow = true) => {
+    const nextGridZoom = mapZoomToGridZoom(zoom);
+    if (nextGridZoom !== gridZoomRef.current) {
+      gridZoomRef.current = nextGridZoom;
+      if (redrawNow) {
+        refreshGridAndSectorHeat();
+      }
+      onGridZoomChangeRef.current(nextGridZoom);
     }
   };
 
@@ -474,6 +490,7 @@ export function MapCanvas({
     const syncReady = () => {
       styleReadyRef.current = true;
       registerAircraftIcon(map);
+      syncGridZoomForCamera(map.getZoom(), false);
       refreshAviationLayers();
       refreshGridAndSectorHeat();
       applySelectionHighlight(selectedTileFilterRef.current);
@@ -487,12 +504,16 @@ export function MapCanvas({
     });
 
     map.on('zoom', () => {
-      reportProjectionForZoom(map.getZoom());
+      const zoom = map.getZoom();
+      syncGridZoomForCamera(zoom);
+      reportProjectionForZoom(zoom);
     });
 
     map.on('moveend', () => {
+      const zoom = map.getZoom();
+      syncGridZoomForCamera(zoom, false);
       refreshGridAndSectorHeat();
-      reportProjectionForZoom(map.getZoom());
+      reportProjectionForZoom(zoom);
     });
 
     map.on('mousemove', (e) => {

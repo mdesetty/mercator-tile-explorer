@@ -9,10 +9,8 @@ import {
   Grid3X3,
   Layers,
   List,
-  Minus,
   Palette,
   PanelBottom,
-  Plus,
   Radio,
   RadioTower,
   Tag,
@@ -26,7 +24,6 @@ import type { BasemapTheme, ProjectionMode } from './MapCanvas';
 export type SheetDetent = 'peek' | 'half' | 'full';
 export type MobileSheetView = 'queue' | 'flight' | 'layers' | 'tile';
 
-const ZOOM_PRESETS = [3, 4, 5, 6];
 const THEMES: { id: BasemapTheme; label: string }[] = [
   { id: 'dark', label: 'Dark' },
   { id: 'light', label: 'Light' },
@@ -48,7 +45,6 @@ interface MobileBottomSheetProps {
   onClearTileFilter: () => void;
   onCloseFlight: () => void;
   gridZoom: number;
-  onGridZoomChange: (z: number) => void;
   showGrid: boolean;
   onToggleGrid: () => void;
   showTileLabels: boolean;
@@ -93,7 +89,6 @@ export function MobileBottomSheet({
   onClearTileFilter,
   onCloseFlight,
   gridZoom,
-  onGridZoomChange,
   showGrid,
   onToggleGrid,
   showTileLabels,
@@ -127,7 +122,7 @@ export function MobileBottomSheet({
   const tileKey = selectedTileFilter
     ? `${selectedTileFilter.z}/${selectedTileFilter.x}/${selectedTileFilter.y}`
     : null;
-  const tilesPerAxis = Math.pow(2, gridZoom);
+  const tilesPerAxis = Math.pow(2, gridZoom).toLocaleString();
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const viewportH = window.innerHeight || 844;
@@ -419,48 +414,14 @@ export function MobileBottomSheet({
             tileContent
           ) : view === 'layers' ? (
             <div id="mobile-layers-panel" className="mobile-layers-panel">
-              <div>
-                <div className="control-header" style={{ marginBottom: 7 }}>
-                  <span className="control-label">Sector Grid Z</span>
-                  <span className="control-meta">
+              <div className="drawer-toggle-row">
+                <span className="control-label">Grid Level</span>
+                <span className="control-meta zoom-auto-meta">
+                  <span>
                     Z{gridZoom} · {tilesPerAxis}×{tilesPerAxis}
                   </span>
-                </div>
-                <div className="zoom-stepper">
-                  <button
-                    id="grid-zoom-minus"
-                    type="button"
-                    className="stepper-btn"
-                    disabled={gridZoom <= 2}
-                    onClick={() => onGridZoomChange(Math.max(2, gridZoom - 1))}
-                    aria-label="Decrease grid zoom level"
-                  >
-                    <Minus size={14} />
-                  </button>
-                  <div className="zoom-presets">
-                    {ZOOM_PRESETS.map((z) => (
-                      <button
-                        key={z}
-                        id={`grid-zoom-preset-${z}`}
-                        type="button"
-                        className={`zoom-pill ${gridZoom === z ? 'active' : ''}`}
-                        onClick={() => onGridZoomChange(z)}
-                      >
-                        Z{z}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    id="grid-zoom-plus"
-                    type="button"
-                    className="stepper-btn"
-                    disabled={gridZoom >= 10}
-                    onClick={() => onGridZoomChange(Math.min(10, gridZoom + 1))}
-                    aria-label="Increase grid zoom level"
-                  >
-                    <Plus size={14} />
-                  </button>
-                </div>
+                  <span className="auto-badge">Auto</span>
+                </span>
               </div>
 
               <div>
