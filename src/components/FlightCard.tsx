@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   Compass,
   GitFork,
-  Globe,
   Navigation,
-  Play,
+  Plane,
   X,
 } from 'lucide-react';
+import { getAircraftTypeInfo } from '../../shared/aircraftTypes';
+import { getAltitudeColor } from '../lib/altitudeColors';
+import { fetchAircraftMedia, type AircraftMediaResponse } from '../lib/api';
 import { latLonToTile } from '../lib/mercator';
 import { getRankedAlternates } from '../lib/simulator';
 import type { AirportStation, OpsMode, TrackableAsset } from '../types/dispatch';
@@ -25,8 +27,6 @@ interface FlightCardProps {
   embedded?: boolean;
   onToggleAlternatesDrawer: (open: boolean) => void;
   onClose: () => void;
-  onReplayAnimation: () => void;
-  onResetGlobe: () => void;
   onSuggestReroute: (flightId: string) => void;
   onDivertToAlternate: (flightId: string, alternate: AirportStation) => void;
 }
@@ -40,12 +40,52 @@ export function FlightCard({
   embedded = false,
   onToggleAlternatesDrawer,
   onClose,
-  onReplayAnimation,
-  onResetGlobe,
   onSuggestReroute,
   onDivertToAlternate,
 }: FlightCardProps) {
   const [confirmMessage, setConfirmMessage] = useState<string | null>(null);
+  const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
+
+  const mediaKey = `${flight.id}|${flight.registration ?? ''}|${flight.aircraftType}`;
+  const [mediaState, setMediaState] = useState<{
+    key: string;
+    data: AircraftMediaResponse | null;
+  }>({ key: '', data: null });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    fetchAircraftMedia(
+      flight.id,
+      { reg: flight.registration, type: flight.aircraftType },
+      controller.signal,
+    )
+      .then((data) => {
+        if (!active) return;
+        setMediaState({ key: mediaKey, data });
+      })
+      .catch(() => {
+        if (!active) return;
+        setMediaState({ key: mediaKey, data: null });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [flight.id, flight.registration, flight.aircraftType, mediaKey]);
+
+  const mediaLoaded = mediaState.key === mediaKey;
+  const media = mediaLoaded ? mediaState.data : null;
+  const typeInfo = getAircraftTypeInfo(flight.aircraftType);
+  const displayModel = media?.modelName || typeInfo?.name || flight.aircraftType;
+  const displayOperator =
+    media?.operatorName && media.operatorName !== flight.carrierIcao
+      ? media.operatorName
+      : flight.carrierName;
+  const displayReg = media?.registration || flight.registration;
+  const photoUrl = media?.photoUrl && media.photoUrl !== failedPhotoUrl ? media.photoUrl : null;
+  const altColor = getAltitudeColor(flight.altitudeFt);
 
   const tile = latLonToTile(flight.lat, flight.lon, gridZoom);
   const fl = Math.round(flight.altitudeFt / 100)
@@ -55,10 +95,16 @@ export function FlightCard({
   const isHoldingOrFuel =
     flight.phase === 'holding' ||
     flight.alerts.some((a) => a.code === 'MINIMUM_FUEL' || a.code === 'FUEL_ADVISORY');
+  const showSuggestReroute =
+    opsMode === 'simulator' && hasStormAlert && flight.phase !== 'rerouted';
+  const showDivert =
+    opsMode === 'simulator' && (isHoldingOrFuel || hasStormAlert) && flight.phase !== 'diverting';
 
   const rankedAlternates = showAlternatesDrawer
     ? getRankedAlternates(flight, airports, 4)
     : [];
+
+  const hasFullRouteNames = Boolean(flight.origin?.name && flight.destination?.name);
 
   const body = (
     <>
@@ -93,24 +139,75 @@ export function FlightCard({
           </div>
         </div>
 
+        <div className="flight-aircraft-meta">
+          <div className="flight-aircraft-model">{displayModel}</div>
+          <div className="flight-aircraft-operator">
+            {displayOperator}
+            {displayReg ? ` · ${displayReg}` : ''}
+          </div>
+        </div>
+
+        <div className={`flight-photo-frame${!mediaLoaded ? ' is-loading' : ''}`}>
+          {photoUrl ? (
+            <>
+              <img
+                src={photoUrl}
+                alt={`${displayModel} operated by ${displayOperator}`}
+                className="flight-photo-img"
+                referrerPolicy="no-referrer"
+                onError={() => setFailedPhotoUrl(photoUrl)}
+              />
+              {media?.photographer && (
+                <div className="flight-photo-credit">
+                  {media.matchKind === 'aircraft-type' ? 'Type photo · ' : ''}
+                  {media.photoPageUrl ? (
+                    <a
+                      href={media.photoPageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      © {media.photographer}
+                    </a>
+                  ) : (
+                    <span>© {media.photographer}</span>
+                  )}
+                </div>
+              )}
+            </>
+          ) : mediaLoaded ? (
+            <div className="flight-photo-placeholder">
+              <Plane size={22} />
+              <span>No aircraft photo available</span>
+            </div>
+          ) : (
+            <div className="flight-photo-skeleton" aria-label="Loading aircraft photo" />
+          )}
+        </div>
+
         <div className="flight-route-bar">
-          <div className="route-endpoints">
-            <span className="route-icao">{flight.origin?.icao || '—'}</span>
-            <ArrowRight size={13} className="route-arrow" />
-            <span className="route-icao">{flight.destination?.icao || '—'}</span>
-            <span className="route-carrier">{flight.carrierName}</span>
+          <div className="route-bar-top">
+            <div className="route-endpoints">
+              <span className="route-icao">{flight.origin?.icao || '—'}</span>
+              <ArrowRight size={13} className="route-arrow" />
+              <span className="route-icao">{flight.destination?.icao || '—'}</span>
+            </div>
+            <div className="route-eta">
+              {flight.origin && flight.destination ? (
+                <>
+                  {flight.remainingNm ? `${flight.remainingNm} NM` : ''}
+                  {flight.remainingNm && flight.etaMinutes ? ' · ' : ''}
+                  {flight.etaMinutes ? `ETA ${flight.etaMinutes}m` : ''}
+                </>
+              ) : flight.source === 'adsb-live' ? (
+                'Route unverified (ADS-B)'
+              ) : null}
+            </div>
           </div>
-          <div className="route-eta">
-            {flight.origin && flight.destination ? (
-              <>
-                {flight.remainingNm ? `${flight.remainingNm} NM` : ''}
-                {flight.remainingNm && flight.etaMinutes ? ' · ' : ''}
-                {flight.etaMinutes ? `ETA ${flight.etaMinutes}m` : ''}
-              </>
-            ) : flight.source === 'adsb-live' ? (
-              'Route unverified (ADS-B)'
-            ) : null}
-          </div>
+          {hasFullRouteNames && (
+            <div id="flight-route-full-names" className="route-full-names">
+              {flight.origin?.name} to {flight.destination?.name}
+            </div>
+          )}
         </div>
 
         {flight.alerts.length > 0 && (
@@ -159,12 +256,23 @@ export function FlightCard({
           <div className="telemetry-cell">
             <div className="metric-key">Altitude</div>
             <div className="metric-val telemetry-inline">
-              <span>FL{fl}</span>
+              <span
+                className="altitude-swatch"
+                style={{ backgroundColor: altColor }}
+                aria-hidden="true"
+              />
+              <span>{flight.altitudeFt.toLocaleString()} ft</span>
               {flight.verticalRateFpm > 250 ? (
                 <ArrowUpRight size={13} className="trend-up" />
               ) : flight.verticalRateFpm < -250 ? (
                 <ArrowDownRight size={13} className="trend-down" />
               ) : null}
+            </div>
+            <div className="telemetry-subval">
+              FL{fl}
+              {flight.verticalRateFpm !== 0
+                ? ` · ${flight.verticalRateFpm > 0 ? '+' : ''}${flight.verticalRateFpm.toLocaleString()} ft/min`
+                : ''}
             </div>
           </div>
 
@@ -232,22 +340,21 @@ export function FlightCard({
           </div>
         )}
 
-        <div className="inspector-actions">
-          {opsMode === 'simulator' && hasStormAlert && flight.phase !== 'rerouted' && (
-            <button
-              id="suggest-reroute-btn"
-              type="button"
-              className="action-btn tactical-warn"
-              onClick={() => onSuggestReroute(flight.id)}
-            >
-              <GitFork size={13} />
-              <span>Suggest Reroute</span>
-            </button>
-          )}
+        {(showSuggestReroute || showDivert) && (
+          <div className="inspector-actions">
+            {showSuggestReroute && (
+              <button
+                id="suggest-reroute-btn"
+                type="button"
+                className="action-btn tactical-warn"
+                onClick={() => onSuggestReroute(flight.id)}
+              >
+                <GitFork size={13} />
+                <span>Suggest Reroute</span>
+              </button>
+            )}
 
-          {opsMode === 'simulator' &&
-            (isHoldingOrFuel || hasStormAlert) &&
-            flight.phase !== 'diverting' && (
+            {showDivert && (
               <button
                 id="divert-alternate-btn"
                 type="button"
@@ -258,29 +365,8 @@ export function FlightCard({
                 <span>{showAlternatesDrawer ? 'Hide Alternates' : 'Divert'}</span>
               </button>
             )}
-
-          <button
-            id="replay-flight-btn"
-            type="button"
-            className="action-btn primary"
-            onClick={onReplayAnimation}
-            title="Spin 3D globe, highlight sector in blue, and transition to 2D"
-          >
-            <Play size={13} />
-            <span>Replay</span>
-          </button>
-
-          <button
-            id="flight-globe-btn"
-            type="button"
-            className="action-btn"
-            onClick={onResetGlobe}
-            title="Return to 3D Globe view"
-          >
-            <Globe size={13} />
-            <span>3D Globe</span>
-          </button>
-        </div>
+          </div>
+        )}
     </>
   );
 

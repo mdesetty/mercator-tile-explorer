@@ -1,6 +1,7 @@
 import { MAJOR_AIRPORTS, findAirportByCode } from '../../shared/airports';
 import { WORLD_PLACES, type OfflinePlace } from '../../shared/worldCities';
 import type {
+  AircraftMediaResponse,
   AirportRef,
   AviationWeatherPayload,
   LiveFlightsResponse,
@@ -300,6 +301,38 @@ export async function fetchFlightRoute(
     );
     if (!res.ok) return null;
     return (await res.json()) as FlightRouteLookupResponse;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    return null;
+  }
+}
+export type { AircraftMediaResponse };
+
+const aircraftMediaClientCache = new Map<string, AircraftMediaResponse>();
+
+export async function fetchAircraftMedia(
+  hex: string,
+  meta?: { reg?: string; type?: string },
+  signal?: AbortSignal,
+): Promise<AircraftMediaResponse | null> {
+  const cleanHex = hex.trim().toLowerCase();
+  const key = `${cleanHex}|${meta?.reg ?? ''}|${meta?.type ?? ''}`;
+  const cached = aircraftMediaClientCache.get(key);
+  if (cached) return cached;
+
+  try {
+    const params = new URLSearchParams();
+    if (meta?.reg) params.set('reg', meta.reg);
+    if (meta?.type) params.set('type', meta.type);
+    const qs = params.toString();
+    const res = await fetch(
+      `/api/aviation/aircraft/${encodeURIComponent(cleanHex)}${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as AircraftMediaResponse;
+    aircraftMediaClientCache.set(key, data);
+    return data;
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
     return null;

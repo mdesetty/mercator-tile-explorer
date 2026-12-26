@@ -1,6 +1,7 @@
 import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import { layers, namedFlavor } from '@protomaps/basemaps';
+import { buildAltitudeColorExpression } from '../../lib/altitudeColors';
 import { polygonCentroid } from '../../lib/geodesy';
 import { generateMercatorGridGeoJson, latLonToTile, tileToLabelFeature, tileToPolygonFeature, type TileCoord } from '../../lib/mercator';
 import type { AlertSeverity, SigmetHazard, TrackableAsset } from '../../types/dispatch';
@@ -668,19 +669,15 @@ export function buildProtomapsStyle(
       paint: {
         'icon-color': [
           'case',
-          ['==', ['get', 'isSelected'], true],
-          '#38bdf8',
-          ['==', ['get', 'phase'], 'rerouted'],
-          '#10b981',
-          ['==', ['get', 'phase'], 'diverting'],
-          '#10b981',
           ['==', ['get', 'severity'], 'critical'],
           '#f43f5e',
           ['==', ['get', 'severity'], 'warning'],
           '#f59e0b',
-          ['==', ['get', 'severity'], 'advisory'],
-          '#fbbf24',
-          isDark ? '#e2e8f0' : '#0f172a',
+          ['==', ['get', 'phase'], 'rerouted'],
+          '#10b981',
+          ['==', ['get', 'phase'], 'diverting'],
+          '#10b981',
+          buildAltitudeColorExpression(),
         ],
         'icon-halo-color': isDark ? '#020617' : '#ffffff',
         'icon-halo-width': 1.2,

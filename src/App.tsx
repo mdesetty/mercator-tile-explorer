@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AltitudeLegend } from './components/AltitudeLegend';
 import { DispatchRail } from './components/DispatchRail';
 import { FlightCard } from './components/FlightCard';
 import {
@@ -57,6 +58,9 @@ export function App() {
   const [showGrid, setShowGrid] = useState<boolean>(initialPrefs.showGrid ?? true);
   const [showTileLabels, setShowTileLabels] = useState<boolean>(initialPrefs.showTileLabels ?? false);
   const [showTileCard, setShowTileCard] = useState<boolean>(initialPrefs.showTileCard ?? false);
+  const [showAltitudeLegend, setShowAltitudeLegend] = useState<boolean>(
+    initialPrefs.showAltitudeLegend ?? true,
+  );
   const [showSigmets, setShowSigmets] = useState<boolean>(initialPrefs.showSigmets ?? true);
   const [showRadar, setShowRadar] = useState<boolean>(initialPrefs.showRadar ?? false);
   const [showAirports, setShowAirports] = useState<boolean>(initialPrefs.showAirports ?? true);
@@ -139,8 +143,20 @@ export function App() {
       showRadar,
       showAirports,
       showTileCard,
+      showAltitudeLegend,
     });
-  }, [theme, selectedCarriers, includeAllCarriers, showGrid, showTileLabels, showSigmets, showRadar, showAirports, showTileCard]);
+  }, [
+    theme,
+    selectedCarriers,
+    includeAllCarriers,
+    showGrid,
+    showTileLabels,
+    showSigmets,
+    showRadar,
+    showAirports,
+    showTileCard,
+    showAltitudeLegend,
+  ]);
 
   // Load local Protomaps archives
   useEffect(() => {
@@ -230,7 +246,7 @@ export function App() {
 
   // Select a geocoded city or airport -> highlights its cell and filters flights to that cell
   const handleSelectPlace = useCallback(
-    (place: GeocodeResult) => {
+    (place: GeocodeResult, airportOverride?: AirportStation) => {
       reverseAbortRef.current?.abort();
       setIsReverseGeocoding(false);
       setErrorMessage(null);
@@ -242,6 +258,12 @@ export function App() {
         setMobileSheetDetent('peek');
       }
 
+      const matchedAirport =
+        airportOverride ??
+        (place.type === 'airport'
+          ? activeAirports.find((a) => a.icao === place.name.slice(0, 4).toUpperCase())
+          : undefined);
+
       const tile = latLonToTile(place.lat, place.lon, gridZoom);
       setSelectedTileFilter(tile);
       setSelection({
@@ -251,9 +273,10 @@ export function App() {
         label: place.name,
         tile,
         animateFromWorld: projectionMode === 'globe',
+        airport: matchedAirport,
       });
     },
-    [gridZoom, isMobile, projectionMode],
+    [activeAirports, gridZoom, isMobile, projectionMode],
   );
 
   // Click an airport METAR dot on the map
@@ -262,15 +285,18 @@ export function App() {
       const wxSummary = ap.metar
         ? `${ap.metar.fltCat}${ap.metar.windKt ? ` · ${ap.metar.windDir ?? 'VRB'}° ${ap.metar.windKt}kt` : ''}${ap.metar.wxString ? ` ${ap.metar.wxString}` : ''}`
         : `${ap.city}, ${ap.country}`;
-      handleSelectPlace({
-        name: `${ap.icao}${ap.iata ? ` (${ap.iata})` : ''} · ${ap.name}`,
-        displayName: `${wxSummary} · Max runway ${ap.runwayMaxFt.toLocaleString()} ft`,
-        country: ap.country,
-        lat: ap.lat,
-        lon: ap.lon,
-        type: 'airport',
-        source: 'offline',
-      });
+      handleSelectPlace(
+        {
+          name: `${ap.icao}${ap.iata ? ` (${ap.iata})` : ''} · ${ap.name}`,
+          displayName: `${wxSummary} · Max runway ${ap.runwayMaxFt.toLocaleString()} ft`,
+          country: ap.country,
+          lat: ap.lat,
+          lon: ap.lon,
+          type: 'airport',
+          source: 'offline',
+        },
+        ap,
+      );
     },
     [handleSelectPlace],
   );
@@ -588,6 +614,8 @@ export function App() {
             onToggleTileLabels={() => setShowTileLabels((prev) => !prev)}
             showTileCard={showTileCard}
             onToggleTileCard={() => setShowTileCard((prev) => !prev)}
+            showAltitudeLegend={showAltitudeLegend}
+            onToggleAltitudeLegend={() => setShowAltitudeLegend((prev) => !prev)}
             showSigmets={showSigmets}
             onToggleSigmets={() => setShowSigmets((prev) => !prev)}
             showRadar={showRadar}
@@ -613,8 +641,6 @@ export function App() {
               showAlternatesDrawer={showAlternatesDrawer}
               onToggleAlternatesDrawer={setShowAlternatesDrawer}
               onClose={handleCloseFlight}
-              onReplayAnimation={handleReplayAnimation}
-              onResetGlobe={handleResetWorld}
               onSuggestReroute={rerouteFlight}
               onDivertToAlternate={divertFlight}
             />
@@ -629,8 +655,18 @@ export function App() {
             />
           ) : null}
 
+          {showAltitudeLegend && (
+            <AltitudeLegend
+              showMetar={showAirports}
+              onClose={() => setShowAltitudeLegend(false)}
+            />
+          )}
+
           {hoverInfo && (
-            <div className="cursor-readout" aria-hidden="true">
+            <div
+              className={`cursor-readout${showAltitudeLegend ? (showAirports ? ' above-legend-tall' : ' above-legend') : ''}`}
+              aria-hidden="true"
+            >
               <span>
                 Sector{' '}
                 <strong>
@@ -645,6 +681,15 @@ export function App() {
         </>
       ) : (
         <>
+          {showAltitudeLegend && mobileSheetDetent === 'peek' && (
+            <AltitudeLegend
+              compact
+              raised={false}
+              showMetar={showAirports}
+              onClose={() => setShowAltitudeLegend(false)}
+            />
+          )}
+
           <MobileMapActions
             sheetView={mobileSheetView}
             sheetDetent={mobileSheetDetent}
@@ -692,6 +737,8 @@ export function App() {
             onToggleTileLabels={() => setShowTileLabels((prev) => !prev)}
             showTileCard={showTileCard}
             onToggleTileCard={() => setShowTileCard((prev) => !prev)}
+            showAltitudeLegend={showAltitudeLegend}
+            onToggleAltitudeLegend={() => setShowAltitudeLegend((prev) => !prev)}
             showSigmets={showSigmets}
             onToggleSigmets={() => setShowSigmets((prev) => !prev)}
             showRadar={showRadar}
@@ -739,8 +786,6 @@ export function App() {
                   showAlternatesDrawer={showAlternatesDrawer}
                   onToggleAlternatesDrawer={setShowAlternatesDrawer}
                   onClose={handleCloseFlight}
-                  onReplayAnimation={handleReplayAnimation}
-                  onResetGlobe={handleResetWorld}
                   onSuggestReroute={rerouteFlight}
                   onDivertToAlternate={divertFlight}
                 />

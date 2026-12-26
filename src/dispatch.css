@@ -647,7 +647,9 @@
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
+  max-height: calc(100vh - 108px);
+  overflow-y: auto;
   animation: fadeSlideIn 180ms ease-out;
 }
 
@@ -712,13 +714,26 @@
 
 .flight-route-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  gap: 3px;
   padding: 8px 11px;
   border-radius: 10px;
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
+}
+
+.route-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-full-names {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  overflow-wrap: break-word;
 }
 
 .route-endpoints {
@@ -1468,4 +1483,526 @@
     display: none;
   }
 }
+
+/* ===== Aircraft Type Metadata & Photo Banner on Flight Card ===== */
+
+.flight-aircraft-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: -2px;
+}
+
+.flight-aircraft-model {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.flight-aircraft-operator {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  line-height: 1.25;
+}
+
+.flight-photo-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 185px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.flight-card-embedded .flight-photo-frame {
+  max-height: 165px;
+}
+
+.flight-photo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.flight-photo-skeleton {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--surface-subtle) 0%,
+    rgba(148, 163, 184, 0.16) 50%,
+    var(--surface-subtle) 100%
+  );
+  background-size: 200% 100%;
+  animation: photoShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes photoShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.flight-photo-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: 11.5px;
+}
+
+.flight-photo-credit {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.68);
+  color: #e2e8f0;
+  font-size: 10px;
+  line-height: 1.25;
+  backdrop-filter: blur(4px);
+}
+
+.flight-photo-credit a {
+  color: #bae6fd;
+  text-decoration: none;
+}
+
+.flight-photo-credit a:hover {
+  text-decoration: underline;
+}
+
+.altitude-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.telemetry-subval {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ===== Configurable Altitude Color Legend ===== */
+
+.altitude-legend {
+  position: absolute;
+  right: 18px;
+  bottom: 38px;
+  z-index: 16;
+  width: 316px;
+  max-width: calc(100vw - 36px);
+  padding: 9px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.altitude-legend-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.altitude-legend-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+}
+
+.altitude-legend-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.altitude-legend-close:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.altitude-legend-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.altitude-ground-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  line-height: 1;
+  padding-top: 1px;
+  white-space: nowrap;
+}
+
+.altitude-scale {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.altitude-gradient-bar {
+  height: 8px;
+  border-radius: 999px;
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+[data-theme='light'] .altitude-gradient-bar,
+[data-theme='white'] .altitude-gradient-bar {
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.altitude-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--ink-muted);
+  line-height: 1;
+}
+
+.cursor-readout.above-legend {
+  bottom: 104px;
+}
+
+.cursor-readout.above-legend-tall {
+  bottom: 176px;
+}
+
+.legend-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 0 1px;
+}
+
+.metar-legend-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.metar-legend-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.metar-unknown-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.metar-legend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+
+.metar-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.metar-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+[data-theme='light'] .metar-dot,
+[data-theme='white'] .metar-dot {
+  border-color: rgba(15, 23, 42, 0.25);
+}
+
+.metar-code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink);
+  flex-shrink: 0;
+  line-height: 1.1;
+}
+
+.metar-desc {
+  font-size: 10px;
+  color: var(--ink-muted);
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.altitude-legend.is-compact {
+  position: fixed;
+  left: 12px;
+  right: auto;
+  bottom: calc(98px + env(safe-area-inset-bottom, 0px));
+  width: calc(100vw - 74px);
+  max-width: 310px;
+  padding: 8px 10px;
+  z-index: 20;
+}
+
+.altitude-legend.is-compact .metar-legend-grid {
+  gap: 3px 6px;
+}
+
+.altitude-legend.is-compact .metar-desc {
+  font-size: 9.5px;
+}
+
+@media (max-width: 920px) {
+  .altitude-legend:not(.is-compact) {
+    right: 12px;
+    bottom: 36px;
+    width: min(296px, calc(100vw - 24px));
+  }
+}
+
+/* ===== Rich Airport Details Map Callout ===== */
+
+.airport-callout {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 280px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(12px);
+  color: var(--ink);
+  pointer-events: auto;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+  cursor: default;
+  animation: fadeSlideIn 160ms ease-out;
+}
+
+.airport-callout::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-top-color: var(--surface);
+}
+
+.airport-callout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.airport-callout-codes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.airport-callout-icao {
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.airport-callout-iata {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+}
+
+.airport-callout-cat {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.airport-callout-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.airport-callout-close:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.airport-callout-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.airport-callout-sub {
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  line-height: 1.25;
+  margin-top: -3px;
+}
+
+.airport-callout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.airport-callout-cell {
+  padding: 5px 7px;
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.airport-callout-key {
+  font-size: 9px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.airport-callout-val {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.airport-callout-wx {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-strong);
+}
+
+.airport-callout-raw {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.airport-callout-raw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.airport-callout-raw-code {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+  word-break: break-word;
+  user-select: text;
+}
+
+.airport-callout-empty {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  font-style: italic;
+}
+
+
 

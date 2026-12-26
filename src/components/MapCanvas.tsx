@@ -16,6 +16,10 @@ import type {
   TrackableAsset,
 } from '../types/dispatch';
 import {
+  buildAirportCalloutHtml,
+  getAirportCategoryColor,
+} from './map/airportCallout';
+import {
   buildAirportGeoJson,
   buildFlightGeoJson,
   buildSelectedRouteGeoJson,
@@ -70,6 +74,7 @@ export interface SelectionTarget {
   tile: TileCoord;
   animateFromWorld: boolean;
   flightId?: string;
+  airport?: AirportStation;
 }
 
 export interface HoverInfo {
@@ -209,18 +214,39 @@ export function MapCanvas({
     }
   };
 
-  const setMarker = (lat: number, lon: number, label: string) => {
+  const setMarker = (lat: number, lon: number, label: string, airport?: AirportStation) => {
     const map = mapRef.current;
     if (!map) return;
     clearMarker();
 
     const el = document.createElement('div');
     el.className = 'location-marker-wrap';
-    el.innerHTML = `
-      <div class="location-marker-ring"></div>
-      <div class="location-marker-dot"></div>
-      <div class="location-marker-tag">${escapeHtml(label)}</div>
-    `;
+
+    if (airport) {
+      const catColor = getAirportCategoryColor(airport);
+      el.innerHTML = `
+        <div class="location-marker-ring" style="border-color:${catColor};background:${catColor}33;"></div>
+        <div class="location-marker-dot" style="background:${catColor};"></div>
+        ${buildAirportCalloutHtml(airport)}
+      `;
+      const callout = el.querySelector('.airport-callout');
+      if (callout) {
+        callout.addEventListener('click', (e) => e.stopPropagation());
+      }
+      const closeBtn = el.querySelector('.airport-callout-close');
+      if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          clearMarker();
+        });
+      }
+    } else {
+      el.innerHTML = `
+        <div class="location-marker-ring"></div>
+        <div class="location-marker-dot"></div>
+        <div class="location-marker-tag">${escapeHtml(label)}</div>
+      `;
+    }
 
     markerRef.current = new maplibregl.Marker({
       element: el,
@@ -440,9 +466,11 @@ export function MapCanvas({
 
     map.on('mousemove', (e) => {
       const hitFeatures = map.queryRenderedFeatures(e.point, {
-        layers: ['aviation-flights-layer', 'aviation-airports-circle'].filter((id) =>
-          Boolean(map.getLayer(id)),
-        ),
+        layers: [
+          'aviation-flights-layer',
+          'aviation-airports-circle',
+          'aviation-airports-label',
+        ].filter((id) => Boolean(map.getLayer(id))),
       });
       map.getCanvas().style.cursor = hitFeatures.length > 0 ? 'pointer' : '';
 
@@ -484,10 +512,13 @@ export function MapCanvas({
         }
       }
 
-      // 2. Check if user clicked an airport METAR station
-      if (map.getLayer('aviation-airports-circle')) {
+      // 2. Check if user clicked an airport METAR station or ICAO label
+      const airportLayers = ['aviation-airports-circle', 'aviation-airports-label'].filter((id) =>
+        Boolean(map.getLayer(id)),
+      );
+      if (airportLayers.length > 0) {
         const hitAirports = map.queryRenderedFeatures(e.point, {
-          layers: ['aviation-airports-circle'],
+          layers: airportLayers,
         });
         if (hitAirports.length > 0) {
           const icao = String(hitAirports[0].properties?.icao || '');
@@ -694,12 +725,13 @@ export function MapCanvas({
       label: string,
       isFlight: boolean,
       durationMs: number,
+      airport?: AirportStation,
     ) => {
       const bounds = tileToBounds(tile);
       const fitPadding = getFitPadding();
 
       if (!isFlight) {
-        setMarker(lat, lon, label);
+        setMarker(lat, lon, label, airport);
       } else {
         clearMarker();
       }
@@ -749,7 +781,7 @@ export function MapCanvas({
     };
 
     const runChoreography = async () => {
-      const { tile, lat, lon, label, animateFromWorld, flightId } = selection;
+      const { tile, lat, lon, label, animateFromWorld, flightId, airport } = selection;
       const isFlight = Boolean(flightId);
       const tileLabel = `${tile.z}/${tile.x}/${tile.y}`;
       const tileCenter = tileToCenter(tile);
@@ -822,7 +854,7 @@ export function MapCanvas({
           'zooming',
           `Step 3/3 · Transitioning to 2D tactical map (${label})`,
         );
-        await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1750);
+        await zoomIntoTileAs2D(tile, lat, lon, label, isFlight, 1750, airport);
         if (animationRunIdRef.current !== runId) return;
 
         // Restore persistent cell filter highlight (if any) once flight replay finishes
@@ -835,7 +867,7 @@ export function MapCanvas({
 
         if (!isFlight) {
           applySelectionHighlight(tile);
-          setMarker(lat, lon, label);
+          setMarker(lat, lon, label, airport);
           runPulseAnimation(550);
         } else {
           applySelectionHighlight(selectedTileFilterRef.current);

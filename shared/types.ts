@@ -134,3 +134,15 @@ export interface LiveFlightsResponse {
   upstreamNote?: string;
   flights: TrackableAsset[];
 }
+
+export interface AircraftMediaResponse {
+  hex: string;
+  icaoType: string | null;
+  modelName: string | null;
+  operatorName: string | null;
+  registration: string | null;
+  photoUrl: string | null;
+  photoPageUrl: string | null;
+  photographer: string | null;
+  matchKind: 'exact-livery' | 'aircraft-type' | 'none';
+}

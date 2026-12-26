@@ -62,6 +62,17 @@ const ROUTE_HIT_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for matched callsigns
 const ROUTE_MISS_TTL_MS = 30 * 60 * 1000; // 30 minutes for unknown callsigns
 const ADSB_CACHE_TTL_MS = 10 * 1000;
 
+interface FlightTrailEntry {
+  callsign: string;
+  points: [number, number][];
+  lastSeenMs: number;
+}
+const flightTrailStore = new Map<string, FlightTrailEntry>();
+const MAX_TRAIL_POINTS = 30;
+const TRAIL_MIN_STEP_NM = 0.6;
+const TRAIL_MAX_JUMP_NM = 80;
+const TRAIL_STALE_MS = 12 * 60 * 1000;
+
 let cachedWeather: AviationWeatherPayload | null = null;
 let weatherFetchedAtMs = 0;
 let weatherFetchInFlight: Promise<AviationWeatherPayload> | null = null;
@@ -528,6 +539,47 @@ export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 1
   );
 }
 
+function recordFlightTrail(
+  hex: string,
+  callsign: string,
+  lon: number,
+  lat: number,
+  nowMs: number,
+): [number, number][] | undefined {
+  const pt: [number, number] = [Math.round(lon * 1e4) / 1e4, Math.round(lat * 1e4) / 1e4];
+  let entry = flightTrailStore.get(hex);
+
+  if (
+    !entry ||
+    entry.callsign !== callsign ||
+    nowMs - entry.lastSeenMs > TRAIL_STALE_MS ||
+    entry.points.length === 0
+  ) {
+    entry = { callsign, points: [pt], lastSeenMs: nowMs };
+    flightTrailStore.set(hex, entry);
+    return undefined;
+  }
+
+  const last = entry.points[entry.points.length - 1];
+  const stepNm = haversineNm(last[1], last[0], lat, lon);
+  if (stepNm > TRAIL_MAX_JUMP_NM) {
+    entry = { callsign, points: [pt], lastSeenMs: nowMs };
+    flightTrailStore.set(hex, entry);
+    return undefined;
+  }
+
+  if (stepNm >= TRAIL_MIN_STEP_NM) {
+    entry.points.push(pt);
+    if (entry.points.length > MAX_TRAIL_POINTS) {
+      entry.points.splice(0, entry.points.length - MAX_TRAIL_POINTS);
+    }
+  }
+
+  entry.lastSeenMs = nowMs;
+  flightTrailStore.set(hex, entry);
+  return entry.points.length >= 2 ? entry.points.slice() : undefined;
+}
+
 async function refreshAdsbCache(): Promise<void> {
   const now = Date.now();
   const results = await Promise.allSettled(
@@ -567,7 +619,8 @@ async function refreshAdsbCache(): Promise<void> {
       const carrierName = CARRIER_DIRECTORY[carrierIcao] || carrierIcao;
       const vRate = typeof ac.baro_rate === 'number' ? Math.round(ac.baro_rate) : 0;
       const gs = typeof ac.gs === 'number' ? Math.round(ac.gs) : 0;
-      const heading = typeof ac.track === 'number' ? Math.round(ac.track) % 360 : 0;
+      const heading =
+        typeof ac.track === 'number' ? ((Math.round(ac.track) % 360) + 360) % 360 : 0;
       const { alerts, severity } = evaluateLiveAlerts(ac, altFt, vRate);
 
       byHex.set(ac.hex, {
@@ -595,6 +648,17 @@ async function refreshAdsbCache(): Promise<void> {
   }
 
   if (succeeded > 0) {
+    for (const [hex, flight] of byHex) {
+      const trail = recordFlightTrail(hex, flight.callsign, flight.lon, flight.lat, now);
+      if (trail) {
+        flight.trail = trail;
+      }
+    }
+    for (const [hex, entry] of flightTrailStore) {
+      if (now - entry.lastSeenMs > TRAIL_STALE_MS) {
+        flightTrailStore.delete(hex);
+      }
+    }
     cachedAdsbFlights = Array.from(byHex.values());
     adsbFetchedAtMs = now;
     adsbUpstreamOk = true;

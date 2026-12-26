@@ -74,6 +74,161 @@ function toUnitVec(lonDeg: number, latDeg: number): [number, number, number] {
   return [cosPhi * Math.cos(lam), cosPhi * Math.sin(lam), Math.sin(phi)];
 }
 
+function slerpUnitVec(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number,
+): [number, number, number] {
+  const dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const omega = Math.acos(dot);
+  if (omega < 1e-6) {
+    const x = (1 - t) * a[0] + t * b[0];
+    const y = (1 - t) * a[1] + t * b[1];
+    const z = (1 - t) * a[2] + t * b[2];
+    const mag = Math.hypot(x, y, z) || 1;
+    return [x / mag, y / mag, z / mag];
+  }
+  if (Math.PI - omega < 1e-6) {
+    const refX = Math.abs(a[0]) < 0.9 ? 1 : 0;
+    const refY = Math.abs(a[0]) < 0.9 ? 0 : 1;
+    const cx = -a[2] * refY;
+    const cy = a[2] * refX;
+    const cz = a[0] * refY - a[1] * refX;
+    const len = Math.hypot(cx, cy, cz) || 1;
+    const angle = t * Math.PI;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    return [c * a[0] + s * (cx / len), c * a[1] + s * (cy / len), c * a[2] + s * (cz / len)];
+  }
+  const sinOmega = Math.sin(omega);
+  const wa = Math.sin((1 - t) * omega) / sinOmega;
+  const wb = Math.sin(t * omega) / sinOmega;
+  return [wa * a[0] + wb * b[0], wa * a[1] + wb * b[1], wa * a[2] + wb * b[2]];
+}
+
+function headingTangentVec(
+  lonDeg: number,
+  latDeg: number,
+  headingDeg: number,
+): [number, number, number] {
+  const phi = latDeg * DEG_TO_RAD;
+  const lam = lonDeg * DEG_TO_RAD;
+  const theta = headingDeg * DEG_TO_RAD;
+  const ex = -Math.sin(lam);
+  const ey = Math.cos(lam);
+  const ez = 0;
+  const nx = -Math.sin(phi) * Math.cos(lam);
+  const ny = -Math.sin(phi) * Math.sin(lam);
+  const nz = Math.cos(phi);
+  const c = Math.cos(theta);
+  const s = Math.sin(theta);
+  return [c * nx + s * ex, c * ny + s * ey, c * nz + s * ez];
+}
+
+function angleDiffDeg(a: number, b: number): number {
+  return Math.abs(((a - b + 540) % 360) - 180);
+}
+
+function buildHeadingAlignedArc(
+  start: [number, number],
+  end: [number, number],
+  anchorIsStart: boolean,
+  headingDeg: number,
+): [number, number][] {
+  const v0 = toUnitVec(start[0], start[1]);
+  const v1 = toUnitVec(end[0], end[1]);
+  const dot = Math.max(-1, Math.min(1, v0[0] * v1[0] + v0[1] * v1[1] + v0[2] * v1[2]));
+  const alpha = Math.acos(dot);
+
+  if (alpha < 1e-4) {
+    return [start, end];
+  }
+  if (Math.PI - alpha < 1e-4) {
+    return buildGreatCircleArc(start, end, 32);
+  }
+
+  let anchor: [number, number, number];
+  let sign: number;
+  let tVec: [number, number, number];
+  let delta: number;
+
+  if (anchorIsStart) {
+    anchor = v0;
+    sign = 1;
+    tVec = headingTangentVec(start[0], start[1], headingDeg);
+    delta = angleDiffDeg(headingDeg, bearingDeg(start[1], start[0], end[1], end[0]));
+  } else {
+    anchor = v1;
+    sign = -1;
+    tVec = headingTangentVec(end[0], end[1], headingDeg);
+    delta = angleDiffDeg((headingDeg + 180) % 360, bearingDeg(end[1], end[0], start[1], start[0]));
+  }
+
+  const turnScale = Math.max(0.45, 0.5 + 0.5 * Math.cos(Math.min(delta, 135) * DEG_TO_RAD));
+  let d = Math.min(alpha * 0.42 * turnScale, 0.12);
+  d = Math.max(d, Math.min(alpha * 0.15, 0.015));
+
+  const cd = Math.cos(d);
+  const sd = Math.sin(d);
+  const cx = cd * anchor[0] + sign * sd * tVec[0];
+  const cy = cd * anchor[1] + sign * sd * tVec[1];
+  const cz = cd * anchor[2] + sign * sd * tVec[2];
+  const cMag = Math.hypot(cx, cy, cz) || 1;
+  const ctrl: [number, number, number] = [cx / cMag, cy / cMag, cz / cMag];
+
+  const sampleAt = (u: number): [number, number] => {
+    if (u <= 0) return [start[0], start[1]];
+    if (u >= 1) return [end[0], end[1]];
+    const evalVec = (t: number): [number, number, number] =>
+      slerpUnitVec(slerpUnitVec(v0, ctrl, t), slerpUnitVec(ctrl, v1, t), t);
+
+    let [x, y, z] = evalVec(u);
+    if (Math.hypot(x, y) < 1e-9) {
+      const nudged = u < 0.5 ? u + 1e-4 : u - 1e-4;
+      [x, y, z] = evalVec(nudged);
+    }
+    return [Math.atan2(y, x) * RAD_TO_DEG, Math.atan2(z, Math.hypot(x, y)) * RAD_TO_DEG];
+  };
+
+  const shortestDlon = (a: number, b: number): number => {
+    const raw = Math.abs(b - a);
+    return raw > 180 ? 360 - raw : raw;
+  };
+
+  const baseSteps = Math.max(28, Math.min(96, Math.ceil(alpha * RAD_TO_DEG * 1.4)));
+  const pts: [number, number][] = [];
+
+  const subdivide = (
+    u0: number,
+    p0: [number, number],
+    u1: number,
+    p1: [number, number],
+    depth: number,
+  ) => {
+    if (depth < 6 && shortestDlon(p0[0], p1[0]) > 6) {
+      const um = (u0 + u1) / 2;
+      const pm = sampleAt(um);
+      subdivide(u0, p0, um, pm, depth + 1);
+      subdivide(um, pm, u1, p1, depth + 1);
+      return;
+    }
+    pts.push(p1);
+  };
+
+  let prevU = 0;
+  let prevP = sampleAt(0);
+  pts.push(prevP);
+  for (let i = 1; i <= baseSteps; i++) {
+    const currU = i / baseSteps;
+    const currP = sampleAt(currU);
+    subdivide(prevU, prevP, currU, currP, 0);
+    prevU = currU;
+    prevP = currP;
+  }
+
+  return pts;
+}
+
 /**
  * Computes a smooth spherical great-circle polyline `[lon, lat][]` between two points.
  * - Handles nearly antipodal endpoints via an orthogonal axis.
@@ -188,7 +343,9 @@ export function buildAnchoredRouteArcs(
   origin: [number, number],
   aircraft: [number, number],
   destination: [number, number],
+  headingDeg?: number,
 ): { flown: [number, number][]; remaining: [number, number][] } {
+  const hasHeading = typeof headingDeg === 'number' && Number.isFinite(headingDeg);
   const [x1, y1, z1] = toUnitVec(origin[0], origin[1]);
   const [x2, y2, z2] = toUnitVec(destination[0], destination[1]);
   const [xa, ya, za] = toUnitVec(aircraft[0], aircraft[1]);
@@ -197,6 +354,12 @@ export function buildAnchoredRouteArcs(
   const omega = Math.acos(dot);
 
   if (omega < 1e-5 || Math.PI - omega < 1e-5) {
+    if (hasHeading) {
+      return {
+        flown: buildHeadingAlignedArc(origin, aircraft, false, headingDeg),
+        remaining: buildHeadingAlignedArc(aircraft, destination, true, headingDeg),
+      };
+    }
     return {
       flown: buildGreatCircleArc(origin, aircraft, 24),
       remaining: buildGreatCircleArc(aircraft, destination, 24),
@@ -242,15 +405,26 @@ export function buildAnchoredRouteArcs(
   if (tRaw <= 0.003) {
     return {
       flown: [],
-      remaining: buildGreatCircleArc(aircraft, destination, 36),
+      remaining: hasHeading
+        ? buildHeadingAlignedArc(aircraft, destination, true, headingDeg)
+        : buildGreatCircleArc(aircraft, destination, 36),
     };
   }
 
   // Aircraft is right at or past destination on final: avoid folded arrival hook
   if (tRaw >= 0.997) {
     return {
-      flown: buildGreatCircleArc(origin, aircraft, 36),
+      flown: hasHeading
+        ? buildHeadingAlignedArc(origin, aircraft, false, headingDeg)
+        : buildGreatCircleArc(origin, aircraft, 36),
       remaining: [],
+    };
+  }
+
+  if (hasHeading) {
+    return {
+      flown: buildHeadingAlignedArc(origin, aircraft, false, headingDeg),
+      remaining: buildHeadingAlignedArc(aircraft, destination, true, headingDeg),
     };
   }
 

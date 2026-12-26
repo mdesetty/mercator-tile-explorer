@@ -1,6 +1,8 @@
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geojson';
 import {
+  bearingDeg,
   buildAnchoredRouteArcs,
+  distanceNm,
   polygonCentroid,
   splitPolylineAtAntimeridian,
 } from '../../lib/geodesy';
@@ -27,6 +29,7 @@ export function buildFlightGeoJson(
         id: f.id,
         callsign: f.callsign,
         heading: f.headingDeg,
+        altitudeFt: f.altitudeFt,
         severity: f.severity,
         phase: f.phase,
         isSelected: isSel,
@@ -61,6 +64,16 @@ function pushSplitRoute(
   }
 }
 
+function buildObservedTrail(f: TrackableAsset): [number, number][] | null {
+  if (!f.trail || f.trail.length < 2) return null;
+  const pts: [number, number][] = f.trail.slice();
+  const last = pts[pts.length - 1];
+  if (Math.abs(last[0] - f.lon) > 1e-5 || Math.abs(last[1] - f.lat) > 1e-5) {
+    pts.push([f.lon, f.lat]);
+  }
+  return pts;
+}
+
 export function buildSelectedRouteGeoJson(selectedFlight: TrackableAsset | undefined): {
   activeFc: FeatureCollection<LineString>;
   remainingFc: FeatureCollection<LineString>;
@@ -83,15 +96,53 @@ export function buildSelectedRouteGeoJson(selectedFlight: TrackableAsset | undef
     if (f.routeWaypoints && f.routeWaypoints.length >= 2) {
       pushSplitRoute(activeLines, f.routeWaypoints, routeProps);
     } else if (f.origin && f.destination) {
-      const { flown, remaining } = buildAnchoredRouteArcs(
+      const anchored = buildAnchoredRouteArcs(
         [f.origin.lon, f.origin.lat],
         [f.lon, f.lat],
         [f.destination.lon, f.destination.lat],
+        f.headingDeg,
       );
+      const observedTrail = buildObservedTrail(f);
+      let flown: [number, number][];
+      if (
+        observedTrail &&
+        distanceNm(observedTrail[0][1], observedTrail[0][0], f.lat, f.lon) >= 1.0
+      ) {
+        const trailStart = observedTrail[0];
+        const trailNext =
+          observedTrail
+            .slice(1)
+            .find((pt) => distanceNm(trailStart[1], trailStart[0], pt[1], pt[0]) >= 1.0) ||
+          observedTrail[1];
+        const joinHeading = bearingDeg(
+          trailStart[1],
+          trailStart[0],
+          trailNext[1],
+          trailNext[0],
+        );
+        if (distanceNm(f.origin.lat, f.origin.lon, trailStart[1], trailStart[0]) < 2) {
+          flown = observedTrail;
+        } else {
+          const prefix = buildAnchoredRouteArcs(
+            [f.origin.lon, f.origin.lat],
+            trailStart,
+            [f.destination.lon, f.destination.lat],
+            joinHeading,
+          ).flown;
+          flown = prefix.length >= 2 ? [...prefix, ...observedTrail.slice(1)] : observedTrail;
+        }
+      } else {
+        flown = anchored.flown;
+      }
       if (flown.length >= 2) pushSplitRoute(activeLines, flown, routeProps);
-      if (remaining.length >= 2) pushSplitRoute(remainingLines, remaining, routeProps);
-    } else if (f.trail && f.trail.length >= 2) {
-      pushSplitRoute(activeLines, f.trail, routeProps);
+      if (anchored.remaining.length >= 2) {
+        pushSplitRoute(remainingLines, anchored.remaining, routeProps);
+      }
+    } else {
+      const observedTrail = buildObservedTrail(f);
+      if (observedTrail) {
+        pushSplitRoute(activeLines, observedTrail, routeProps);
+      }
     }
 
     if (f.origin && f.destination) {

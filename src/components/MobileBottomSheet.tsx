@@ -10,6 +10,7 @@ import {
   Layers,
   List,
   Minus,
+  Palette,
   PanelBottom,
   Plus,
   Radio,
@@ -54,6 +55,8 @@ interface MobileBottomSheetProps {
   onToggleTileLabels: () => void;
   showTileCard: boolean;
   onToggleTileCard: () => void;
+  showAltitudeLegend: boolean;
+  onToggleAltitudeLegend: () => void;
   showSigmets: boolean;
   onToggleSigmets: () => void;
   showRadar: boolean;
@@ -97,6 +100,8 @@ export function MobileBottomSheet({
   onToggleTileLabels,
   showTileCard,
   onToggleTileCard,
+  showAltitudeLegend,
+  onToggleAltitudeLegend,
   showSigmets,
   onToggleSigmets,
   showRadar,
@@ -545,6 +550,19 @@ export function MobileBottomSheet({
                 >
                   <PanelBottom size={13} />
                   <span>{showTileCard ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+
+              <div className="drawer-toggle-row">
+                <span className="control-label">Map Legend</span>
+                <button
+                  id="toggle-altitude-legend-btn"
+                  type="button"
+                  className={`tool-btn ${showAltitudeLegend ? 'active' : ''}`}
+                  onClick={onToggleAltitudeLegend}
+                >
+                  <Palette size={13} />
+                  <span>{showAltitudeLegend ? 'On' : 'Off'}</span>
                 </button>
               </div>
 

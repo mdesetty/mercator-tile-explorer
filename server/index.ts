@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
+import { lookupAircraftMedia } from './aircraftPhotoService.js';
 import {
   getAviationWeather,
   getLiveFlights,
@@ -329,6 +330,24 @@ app.get('/api/aviation/route/:callsign', async (req, res) => {
       carrierName: entry.carrierName ?? null,
       routeSource: origin && destination ? (entry.routeSource ?? null) : null,
     });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// On-demand aircraft photo & model metadata (Planespotters livery + adsbdb model + Wikipedia type fallback)
+app.get('/api/aviation/aircraft/:hex', async (req, res) => {
+  try {
+    const hex = req.params.hex.trim().toLowerCase();
+    if (!/^[a-z0-9-]{2,24}$/.test(hex)) {
+      res.status(400).json({ error: 'Invalid aircraft identifier' });
+      return;
+    }
+    const reg = typeof req.query.reg === 'string' ? req.query.reg : undefined;
+    const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const media = await lookupAircraftMedia({ hex, reg, type });
+    res.setHeader('Cache-Control', media.photoUrl ? 'public, max-age=3600' : 'public, max-age=300');
+    res.json(media);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

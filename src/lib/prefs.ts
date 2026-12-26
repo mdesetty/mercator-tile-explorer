@@ -12,6 +12,7 @@ export interface SavedPrefs {
   showRadar?: boolean;
   showAirports?: boolean;
   showTileCard?: boolean;
+  showAltitudeLegend?: boolean;
 }
 
 export function loadPrefs(): SavedPrefs {
