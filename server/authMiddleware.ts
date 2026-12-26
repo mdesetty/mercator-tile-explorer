@@ -1,31 +1,16 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type express from 'express';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { resolveFirebaseProjectId } from './firebaseConfig.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const ROOT_DIR =
-  path.basename(__dirname) === 'server' && path.basename(path.dirname(__dirname)) === 'dist-server'
-    ? path.resolve(__dirname, '..', '..')
-    : path.resolve(__dirname, '..');
-
-function resolveFirebaseProjectId(): string {
-  if (process.env.FIREBASE_PROJECT_ID) return process.env.FIREBASE_PROJECT_ID;
-  if (process.env.GOOGLE_CLOUD_PROJECT) return process.env.GOOGLE_CLOUD_PROJECT;
-  const configPath = path.join(ROOT_DIR, 'firebase-applet-config.json');
-  const raw = fs.readFileSync(configPath, 'utf-8');
-  const parsed = JSON.parse(raw) as { projectId?: string };
-  if (!parsed.projectId) {
-    throw new Error('firebase-applet-config.json is missing projectId');
+function ensureAdminApp(): boolean {
+  if (getApps().length > 0) return true;
+  const projectId = resolveFirebaseProjectId();
+  if (!projectId) {
+    return false;
   }
-  return parsed.projectId;
-}
-
-if (getApps().length === 0) {
-  initializeApp({ projectId: resolveFirebaseProjectId() });
+  initializeApp({ projectId });
+  return true;
 }
 
 export interface AuthenticatedRequest extends express.Request {
@@ -37,6 +22,13 @@ export async function requireAuth(
   res: express.Response,
   next: express.NextFunction,
 ): Promise<void> {
+  if (!ensureAdminApp()) {
+    res.status(503).json({
+      error: 'Authentication is not configured. Set FIREBASE_PROJECT_ID or FIREBASE_WEB_CONFIG_JSON.',
+    });
+    return;
+  }
+
   const header = req.headers.authorization || '';
   if (!header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required' });

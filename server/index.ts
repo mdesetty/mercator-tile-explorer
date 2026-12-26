@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { requireAuth } from './authMiddleware.js';
+import { resolveFirebaseWebConfig } from './firebaseConfig.js';
 import { lookupAircraftMedia } from './aircraftPhotoService.js';
 import {
   getAviationWeather,
@@ -96,6 +97,20 @@ app.get('/api/health', async (_req, res) => {
     tilesDir: protomaps.getTilesDir(),
     tilesetsCount: tilesets.length,
   });
+});
+
+// Public runtime configuration for the browser client (read from env / secret at runtime)
+app.get('/api/public-config', (_req, res) => {
+  const firebase = resolveFirebaseWebConfig();
+  if (!firebase) {
+    res.status(503).json({
+      error:
+        'Firebase client config is not set. Provide FIREBASE_WEB_CONFIG_JSON or FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID, and FIREBASE_APP_ID at runtime.',
+    });
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ firebase });
 });
 
 // List available local .pmtiles archives

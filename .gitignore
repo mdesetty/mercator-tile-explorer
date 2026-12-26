@@ -14,11 +14,19 @@ dist-server
 dist-ssr
 *.local
 
-# Platform binaries & local cloud config
+# Platform binaries & local cloud config / secrets
 bin/
 .firebaserc
+firebase-applet-config.json
+*service-account*.json
+*credentials*.json
+*.pem
+*.key
+*.p12
+*.pfx
 .env
 .env.*
+!.env.example
 
 # Editor directories and files
 .vscode/*

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
-  auth,
+  initFirebaseAuth,
   isEmbeddedPreview,
   signInWithGoogle,
   signOutUser,
@@ -33,14 +33,34 @@ export function AuthGate({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setLoading(false);
-      if (nextUser) {
-        setAuthError(null);
-      }
-    });
-    return () => unsubscribe();
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    initFirebaseAuth()
+      .then((auth) => {
+        if (!active) return;
+        unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+          setUser(nextUser);
+          setLoading(false);
+          if (nextUser) {
+            setAuthError(null);
+          }
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAuthError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to initialize sign-in configuration.',
+        );
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   const handleSignIn = useCallback(async () => {

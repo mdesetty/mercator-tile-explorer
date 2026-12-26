@@ -9,6 +9,8 @@
     "start": "NODE_ENV=production node dist-server/server/index.js",
     "extract-region": "bash scripts/extract-region.sh",
     "lint": "oxlint",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "install-hooks": "bash scripts/install-git-hooks.sh",
     "preview": "vite preview"
   },
   "dependencies": {
