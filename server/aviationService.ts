@@ -728,15 +728,24 @@ function mapSigmetHazardType(raw?: string): SigmetHazard['hazard'] {
   return 'OTHER';
 }
 
+interface RawMetarCloud {
+  cover?: string;
+  base?: number | null;
+}
+
 interface RawMetarItem {
   icaoId?: string;
   fltCat?: string;
   temp?: number;
-  wdir?: number;
+  dewp?: number;
+  altim?: number;
+  wdir?: number | string;
   wspd?: number;
   wgst?: number;
   visib?: number | string;
   wxString?: string;
+  cover?: string;
+  clouds?: RawMetarCloud[];
   rawOb?: string;
   reportTime?: string;
 }
@@ -762,6 +771,54 @@ interface RawRainViewerResponse {
   radar?: { past?: Array<{ path: string; time: number }> };
 }
 
+function parseVisibilitySm(raw: number | string | undefined): number | undefined {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined;
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().toUpperCase().replace(/^P/, '').replace(/\+$/, '').replace(/SM$/, '').trim();
+  if (!cleaned) return undefined;
+  // Handle mixed fraction like "1 1/2"
+  const mixed = cleaned.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
+  if (mixed) {
+    const den = Number(mixed[3]);
+    return den > 0 ? Number(mixed[1]) + Number(mixed[2]) / den : undefined;
+  }
+  // Handle simple fraction like "1/2" or "3/4"
+  const frac = cleaned.match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (frac) {
+    const den = Number(frac[2]);
+    return den > 0 ? Number(frac[1]) / den : undefined;
+  }
+  const num = Number.parseFloat(cleaned);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+function parseCloudsAndCeiling(
+  rawClouds: RawMetarCloud[] | undefined,
+): { clouds: MetarReport['clouds']; ceilingFt: number | null | undefined } {
+  if (!Array.isArray(rawClouds)) {
+    return { clouds: undefined, ceilingFt: undefined };
+  }
+  const clouds = rawClouds
+    .filter((c): c is { cover: string; base?: number | null } => typeof c?.cover === 'string' && c.cover.trim().length > 0)
+    .map((c) => ({
+      cover: c.cover.trim().toUpperCase(),
+      baseFt: typeof c.base === 'number' && Number.isFinite(c.base) ? c.base : undefined,
+    }));
+
+  let lowestCeiling: number | null = null;
+  for (const layer of clouds) {
+    if (
+      (layer.cover === 'BKN' || layer.cover === 'OVC' || layer.cover === 'VV') &&
+      typeof layer.baseFt === 'number'
+    ) {
+      if (lowestCeiling === null || layer.baseFt < lowestCeiling) {
+        lowestCeiling = layer.baseFt;
+      }
+    }
+  }
+  return { clouds, ceilingFt: lowestCeiling };
+}
+
 function parseMetarMap(raw: RawMetarItem[] | undefined): Map<string, MetarReport> {
   const metarMap = new Map<string, MetarReport>();
   if (!Array.isArray(raw)) return metarMap;
@@ -770,22 +827,25 @@ function parseMetarMap(raw: RawMetarItem[] | undefined): Map<string, MetarReport
     const cat = (m.fltCat || 'UNKNOWN').toUpperCase();
     const fltCat: MetarReport['fltCat'] =
       cat === 'VFR' || cat === 'MVFR' || cat === 'IFR' || cat === 'LIFR' ? cat : 'UNKNOWN';
-    const visibNum =
-      typeof m.visib === 'number'
-        ? m.visib
-        : typeof m.visib === 'string'
-          ? Number.parseFloat(m.visib.replace('+', ''))
-          : undefined;
+    const visibSm = parseVisibilitySm(m.visib);
+    const { clouds, ceilingFt } = parseCloudsAndCeiling(m.clouds);
+    const wdirNum =
+      typeof m.wdir === 'number' && Number.isFinite(m.wdir) ? m.wdir : undefined;
     const icaoId = m.icaoId.toUpperCase();
     metarMap.set(icaoId, {
       icaoId,
       fltCat,
-      tempC: typeof m.temp === 'number' ? m.temp : undefined,
-      windDir: typeof m.wdir === 'number' ? m.wdir : undefined,
-      windKt: typeof m.wspd === 'number' ? m.wspd : undefined,
-      windGustKt: typeof m.wgst === 'number' ? m.wgst : undefined,
-      visibSm: Number.isFinite(visibNum) ? visibNum : undefined,
+      tempC: typeof m.temp === 'number' && Number.isFinite(m.temp) ? m.temp : undefined,
+      dewpC: typeof m.dewp === 'number' && Number.isFinite(m.dewp) ? m.dewp : undefined,
+      altimHpa: typeof m.altim === 'number' && Number.isFinite(m.altim) ? m.altim : undefined,
+      windDir: wdirNum,
+      windKt: typeof m.wspd === 'number' && Number.isFinite(m.wspd) ? m.wspd : undefined,
+      windGustKt: typeof m.wgst === 'number' && Number.isFinite(m.wgst) ? m.wgst : undefined,
+      visibSm,
       wxString: m.wxString,
+      cover: typeof m.cover === 'string' ? m.cover.trim().toUpperCase() : undefined,
+      clouds,
+      ceilingFt,
       rawOb: m.rawOb || '',
       reportTime: m.reportTime,
     });

@@ -38,15 +38,25 @@ export interface AirportRef {
   lon: number;
 }
 
+export interface MetarCloudLayer {
+  cover: string;
+  baseFt?: number;
+}
+
 export interface MetarReport {
   icaoId: string;
   fltCat: 'VFR' | 'MVFR' | 'IFR' | 'LIFR' | 'UNKNOWN';
   tempC?: number;
+  dewpC?: number;
+  altimHpa?: number;
   windDir?: number;
   windKt?: number;
   windGustKt?: number;
   visibSm?: number;
   wxString?: string;
+  cover?: string;
+  clouds?: MetarCloudLayer[];
+  ceilingFt?: number | null;
   rawOb: string;
   reportTime?: string;
 }

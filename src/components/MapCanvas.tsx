@@ -187,7 +187,7 @@ export function MapCanvas({
   selectedTileFilterRef.current = selectedTileFilter;
   bottomInsetPxRef.current = bottomInsetPx;
 
-  const getFitPadding = () =>
+  const getFitPadding = (forFlight = false) =>
     window.innerWidth <= 860
       ? {
           top: 118,
@@ -195,7 +195,11 @@ export function MapCanvas({
           bottom: Math.max(96, (bottomInsetPxRef.current ?? 84) + 24),
           left: 24,
         }
-      : { top: 120, right: 250, bottom: 180, left: 350 };
+      : forFlight && window.innerWidth >= 1120
+        ? { top: 112, right: 432, bottom: 90, left: 340 }
+        : forFlight
+          ? { top: 112, right: 260, bottom: 100, left: 260 }
+          : { top: 120, right: 250, bottom: 140, left: 340 };
   sigmetsRef.current = sigmets;
   airportsRef.current = airports;
   selectionRef.current = selection;
@@ -803,7 +807,7 @@ export function MapCanvas({
       airport?: AirportStation,
     ) => {
       const bounds = tileToBounds(tile);
-      const fitPadding = getFitPadding();
+      const fitPadding = getFitPadding(isFlight);
 
       if (!isFlight) {
         setMarker(lat, lon, label, airport);
@@ -938,7 +942,7 @@ export function MapCanvas({
         }
         onPhaseChangeRef.current('focused', `Focused on ${label}`);
       } else {
-        const fitPadding = getFitPadding();
+        const fitPadding = getFitPadding(isFlight);
 
         if (!isFlight) {
           applySelectionHighlight(tile);
