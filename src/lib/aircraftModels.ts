@@ -1,16 +1,16 @@
-export type AircraftFamily =
-  | 'quad-hump'
-  | 'double-deck'
-  | 'quad-single'
-  | 'widebody-twin'
-  | 'narrowbody-twin'
-  | 'tri-jet'
-  | 'regional-low'
-  | 'rear-t-tail'
-  | 'turboprop-high'
-  | 'generic-jet';
-
-export type WingletStyle = 'blended' | 'raked' | 'fence' | 'split' | 'none';
+export type AircraftRenderId =
+  | 'b747'
+  | 'a380'
+  | 'a340'
+  | 'b777'
+  | 'b787'
+  | 'a350'
+  | 'b737'
+  | 'a320'
+  | 'md11'
+  | 'ejet'
+  | 'crj'
+  | 'turboprop';
 
 export type AircraftCategory =
   | 'Airliner'
@@ -22,738 +22,16 @@ export type AircraftCategory =
   | 'Business Jet';
 
 export interface AircraftModelSpec {
-  id: string;
-  family: AircraftFamily;
+  renderId: AircraftRenderId;
+  imageUrl: string;
   category: AircraftCategory;
-  fuselageLength: number;
-  fuselageRadius: number;
-  fuselageOvalY: number;
-  hasHump: boolean;
-  humpLengthRatio: number;
-  doubleDeck: boolean;
-  wingspan: number;
-  wingRootChord: number;
-  wingTipChord: number;
-  wingSweepDeg: number;
-  wingDihedralDeg: number;
-  wingZOffset: number;
-  wingMount: 'low' | 'high';
-  winglet: WingletStyle;
-  engineCount: 2 | 3 | 4;
-  engineMount: 'underwing' | 'rear-fuselage' | 'tri-tail' | 'underwing-prop';
-  engineRadius: number;
-  engineLength: number;
-  tTail: boolean;
-  tailHeight: number;
-  tailSpan: number;
-  windowRows: 1 | 2;
 }
 
-const BASE_SPECS: Record<string, AircraftModelSpec> = {
-  // Quad-jet hump widebodies (Boeing 747 family)
-  quadHump400: {
-    id: 'quad-hump-400',
-    family: 'quad-hump',
-    category: 'Widebody',
-    fuselageLength: 7.06,
-    fuselageRadius: 0.34,
-    fuselageOvalY: 1.04,
-    hasHump: true,
-    humpLengthRatio: 0.31,
-    doubleDeck: false,
-    wingspan: 6.44,
-    wingRootChord: 1.56,
-    wingTipChord: 0.34,
-    wingSweepDeg: 37.5,
-    wingDihedralDeg: 7.0,
-    wingZOffset: -0.15,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 4,
-    engineMount: 'underwing',
-    engineRadius: 0.145,
-    engineLength: 0.56,
-    tTail: false,
-    tailHeight: 1.38,
-    tailSpan: 2.24,
-    windowRows: 1,
-  },
-  quadHump8: {
-    id: 'quad-hump-8',
-    family: 'quad-hump',
-    category: 'Widebody',
-    fuselageLength: 7.62,
-    fuselageRadius: 0.34,
-    fuselageOvalY: 1.04,
-    hasHump: true,
-    humpLengthRatio: 0.38,
-    doubleDeck: false,
-    wingspan: 6.84,
-    wingRootChord: 1.62,
-    wingTipChord: 0.28,
-    wingSweepDeg: 37.5,
-    wingDihedralDeg: 7.0,
-    wingZOffset: -0.1,
-    wingMount: 'low',
-    winglet: 'raked',
-    engineCount: 4,
-    engineMount: 'underwing',
-    engineRadius: 0.155,
-    engineLength: 0.6,
-    tTail: false,
-    tailHeight: 1.4,
-    tailSpan: 2.28,
-    windowRows: 1,
-  },
-
-  // Double-deck quad-jet (Airbus A380)
-  doubleDeckA380: {
-    id: 'double-deck-a380',
-    family: 'double-deck',
-    category: 'Widebody',
-    fuselageLength: 7.27,
-    fuselageRadius: 0.42,
-    fuselageOvalY: 1.18,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: true,
-    wingspan: 7.98,
-    wingRootChord: 1.82,
-    wingTipChord: 0.4,
-    wingSweepDeg: 33.5,
-    wingDihedralDeg: 6.0,
-    wingZOffset: -0.05,
-    wingMount: 'low',
-    winglet: 'fence',
-    engineCount: 4,
-    engineMount: 'underwing',
-    engineRadius: 0.175,
-    engineLength: 0.62,
-    tTail: false,
-    tailHeight: 1.62,
-    tailSpan: 3.0,
-    windowRows: 2,
-  },
-
-  // Single-deck quad-jet (Airbus A340)
-  quadSingleStd: {
-    id: 'quad-single-std',
-    family: 'quad-single',
-    category: 'Widebody',
-    fuselageLength: 6.36,
-    fuselageRadius: 0.285,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.03,
-    wingRootChord: 1.26,
-    wingTipChord: 0.3,
-    wingSweepDeg: 30,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.1,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 4,
-    engineMount: 'underwing',
-    engineRadius: 0.12,
-    engineLength: 0.48,
-    tTail: false,
-    tailHeight: 1.24,
-    tailSpan: 1.94,
-    windowRows: 1,
-  },
-  quadSingleStretch: {
-    id: 'quad-single-stretch',
-    family: 'quad-single',
-    category: 'Widebody',
-    fuselageLength: 7.53,
-    fuselageRadius: 0.285,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.34,
-    wingRootChord: 1.32,
-    wingTipChord: 0.3,
-    wingSweepDeg: 31,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.05,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 4,
-    engineMount: 'underwing',
-    engineRadius: 0.132,
-    engineLength: 0.54,
-    tTail: false,
-    tailHeight: 1.28,
-    tailSpan: 2.02,
-    windowRows: 1,
-  },
-
-  // Widebody twin jets (777, 787, A350, A330, A300, 767)
-  widebodyB777Std: {
-    id: 'widebody-b777-std',
-    family: 'widebody-twin',
-    category: 'Widebody',
-    fuselageLength: 6.37,
-    fuselageRadius: 0.315,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.09,
-    wingRootChord: 1.4,
-    wingTipChord: 0.3,
-    wingSweepDeg: 31.6,
-    wingDihedralDeg: 6.0,
-    wingZOffset: -0.1,
-    wingMount: 'low',
-    winglet: 'none',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.185,
-    engineLength: 0.66,
-    tTail: false,
-    tailHeight: 1.28,
-    tailSpan: 2.15,
-    windowRows: 1,
-  },
-  widebodyB777Raked: {
-    id: 'widebody-b777-raked',
-    family: 'widebody-twin',
-    category: 'Widebody',
-    fuselageLength: 7.38,
-    fuselageRadius: 0.315,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.48,
-    wingRootChord: 1.46,
-    wingTipChord: 0.24,
-    wingSweepDeg: 32,
-    wingDihedralDeg: 6.2,
-    wingZOffset: -0.1,
-    wingMount: 'low',
-    winglet: 'raked',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.2,
-    engineLength: 0.7,
-    tTail: false,
-    tailHeight: 1.32,
-    tailSpan: 2.2,
-    windowRows: 1,
-  },
-  widebodyB787: {
-    id: 'widebody-b787',
-    family: 'widebody-twin',
-    category: 'Widebody',
-    fuselageLength: 6.28,
-    fuselageRadius: 0.295,
-    fuselageOvalY: 1.04,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.01,
-    wingRootChord: 1.26,
-    wingTipChord: 0.22,
-    wingSweepDeg: 32.2,
-    wingDihedralDeg: 8.5,
-    wingZOffset: -0.12,
-    wingMount: 'low',
-    winglet: 'raked',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.165,
-    engineLength: 0.58,
-    tTail: false,
-    tailHeight: 1.22,
-    tailSpan: 1.98,
-    windowRows: 1,
-  },
-  widebodyA350: {
-    id: 'widebody-a350',
-    family: 'widebody-twin',
-    category: 'Widebody',
-    fuselageLength: 6.68,
-    fuselageRadius: 0.305,
-    fuselageOvalY: 1.03,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.48,
-    wingRootChord: 1.38,
-    wingTipChord: 0.26,
-    wingSweepDeg: 32,
-    wingDihedralDeg: 6.8,
-    wingZOffset: -0.1,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.17,
-    engineLength: 0.62,
-    tTail: false,
-    tailHeight: 1.26,
-    tailSpan: 2.02,
-    windowRows: 1,
-  },
-  widebodyA330: {
-    id: 'widebody-a330',
-    family: 'widebody-twin',
-    category: 'Widebody',
-    fuselageLength: 6.12,
-    fuselageRadius: 0.285,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 6.03,
-    wingRootChord: 1.24,
-    wingTipChord: 0.28,
-    wingSweepDeg: 30,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.08,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.155,
-    engineLength: 0.56,
-    tTail: false,
-    tailHeight: 1.22,
-    tailSpan: 1.94,
-    windowRows: 1,
-  },
-  widebodyB767: {
-    id: 'widebody-b767',
-    family: 'widebody-twin',
-    category: 'Widebody',
-    fuselageLength: 5.49,
-    fuselageRadius: 0.265,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.96,
-    wingRootChord: 1.12,
-    wingTipChord: 0.26,
-    wingSweepDeg: 31.5,
-    wingDihedralDeg: 6.0,
-    wingZOffset: -0.06,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.145,
-    engineLength: 0.52,
-    tTail: false,
-    tailHeight: 1.1,
-    tailSpan: 1.82,
-    windowRows: 1,
-  },
-
-  // Narrowbody twins (A320/neo, A220, 737/MAX, 757)
-  narrowShortFence: {
-    id: 'narrow-short-fence',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 3.9,
-    fuselageRadius: 0.225,
-    fuselageOvalY: 1.04,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 3.85,
-    wingRootChord: 0.86,
-    wingTipChord: 0.22,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 5.0,
-    wingZOffset: -0.04,
-    wingMount: 'low',
-    winglet: 'fence',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.115,
-    engineLength: 0.42,
-    tTail: false,
-    tailHeight: 0.92,
-    tailSpan: 1.38,
-    windowRows: 1,
-  },
-  narrowStdFence: {
-    id: 'narrow-std-fence',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 4.35,
-    fuselageRadius: 0.225,
-    fuselageOvalY: 1.04,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 3.95,
-    wingRootChord: 0.88,
-    wingTipChord: 0.22,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 5.0,
-    wingZOffset: -0.04,
-    wingMount: 'low',
-    winglet: 'fence',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.115,
-    engineLength: 0.44,
-    tTail: false,
-    tailHeight: 0.94,
-    tailSpan: 1.4,
-    windowRows: 1,
-  },
-  narrowStretchFence: {
-    id: 'narrow-stretch-fence',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 4.95,
-    fuselageRadius: 0.225,
-    fuselageOvalY: 1.04,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.02,
-    wingRootChord: 0.9,
-    wingTipChord: 0.22,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 5.0,
-    wingZOffset: -0.02,
-    wingMount: 'low',
-    winglet: 'fence',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.118,
-    engineLength: 0.44,
-    tTail: false,
-    tailHeight: 0.96,
-    tailSpan: 1.44,
-    windowRows: 1,
-  },
-  narrowStdSharklet: {
-    id: 'narrow-std-sharklet',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 4.38,
-    fuselageRadius: 0.225,
-    fuselageOvalY: 1.04,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.18,
-    wingRootChord: 0.9,
-    wingTipChord: 0.21,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.04,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.128,
-    engineLength: 0.48,
-    tTail: false,
-    tailHeight: 0.95,
-    tailSpan: 1.42,
-    windowRows: 1,
-  },
-  narrowStretchSharklet: {
-    id: 'narrow-stretch-sharklet',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 5.02,
-    fuselageRadius: 0.225,
-    fuselageOvalY: 1.04,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.24,
-    wingRootChord: 0.92,
-    wingTipChord: 0.21,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.02,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.132,
-    engineLength: 0.49,
-    tTail: false,
-    tailHeight: 0.98,
-    tailSpan: 1.46,
-    windowRows: 1,
-  },
-  narrowB737NG: {
-    id: 'narrow-b737-ng',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 4.5,
-    fuselageRadius: 0.215,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.08,
-    wingRootChord: 0.88,
-    wingTipChord: 0.21,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 6.0,
-    wingZOffset: -0.06,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.118,
-    engineLength: 0.44,
-    tTail: false,
-    tailHeight: 0.92,
-    tailSpan: 1.48,
-    windowRows: 1,
-  },
-  narrowB737Max: {
-    id: 'narrow-b737-max',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 4.6,
-    fuselageRadius: 0.215,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.2,
-    wingRootChord: 0.9,
-    wingTipChord: 0.2,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 6.0,
-    wingZOffset: -0.06,
-    wingMount: 'low',
-    winglet: 'split',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.132,
-    engineLength: 0.49,
-    tTail: false,
-    tailHeight: 0.95,
-    tailSpan: 1.5,
-    windowRows: 1,
-  },
-  narrowB757: {
-    id: 'narrow-b757',
-    family: 'narrowbody-twin',
-    category: 'Narrowbody',
-    fuselageLength: 5.42,
-    fuselageRadius: 0.218,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.46,
-    wingRootChord: 0.94,
-    wingTipChord: 0.22,
-    wingSweepDeg: 25,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.04,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.135,
-    engineLength: 0.5,
-    tTail: false,
-    tailHeight: 1.04,
-    tailSpan: 1.58,
-    windowRows: 1,
-  },
-
-  // Tri-jet (MD-11 / DC-10)
-  triJetMD11: {
-    id: 'tri-jet-md11',
-    family: 'tri-jet',
-    category: 'Tri-jet',
-    fuselageLength: 6.12,
-    fuselageRadius: 0.3,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 5.18,
-    wingRootChord: 1.24,
-    wingTipChord: 0.28,
-    wingSweepDeg: 35,
-    wingDihedralDeg: 5.5,
-    wingZOffset: 0.05,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 3,
-    engineMount: 'tri-tail',
-    engineRadius: 0.15,
-    engineLength: 0.54,
-    tTail: false,
-    tailHeight: 1.38,
-    tailSpan: 2.02,
-    windowRows: 1,
-  },
-
-  // Low-wing regional twin (Embraer E-Jets)
-  regionalLowEjet: {
-    id: 'regional-low-ejet',
-    family: 'regional-low',
-    category: 'Regional',
-    fuselageLength: 4.18,
-    fuselageRadius: 0.19,
-    fuselageOvalY: 1.08,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 3.62,
-    wingRootChord: 0.78,
-    wingTipChord: 0.2,
-    wingSweepDeg: 22.5,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.02,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.102,
-    engineLength: 0.4,
-    tTail: false,
-    tailHeight: 0.88,
-    tailSpan: 1.3,
-    windowRows: 1,
-  },
-
-  // Rear-engined T-tail regional (CRJ / 717 / MD-80 / ERJ)
-  rearTTailRegional: {
-    id: 'rear-t-tail-regional',
-    family: 'rear-t-tail',
-    category: 'Regional',
-    fuselageLength: 4.35,
-    fuselageRadius: 0.175,
-    fuselageOvalY: 1.0,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 3.22,
-    wingRootChord: 0.68,
-    wingTipChord: 0.18,
-    wingSweepDeg: 24,
-    wingDihedralDeg: 3.5,
-    wingZOffset: 0.18,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'rear-fuselage',
-    engineRadius: 0.1,
-    engineLength: 0.46,
-    tTail: true,
-    tailHeight: 0.86,
-    tailSpan: 1.18,
-    windowRows: 1,
-  },
-
-  // Rear-engined T-tail business jet
-  rearTTailBizjet: {
-    id: 'rear-t-tail-bizjet',
-    family: 'rear-t-tail',
-    category: 'Business Jet',
-    fuselageLength: 3.58,
-    fuselageRadius: 0.165,
-    fuselageOvalY: 1.02,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 3.45,
-    wingRootChord: 0.72,
-    wingTipChord: 0.17,
-    wingSweepDeg: 27,
-    wingDihedralDeg: 3.8,
-    wingZOffset: 0.14,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'rear-fuselage',
-    engineRadius: 0.105,
-    engineLength: 0.46,
-    tTail: true,
-    tailHeight: 0.84,
-    tailSpan: 1.16,
-    windowRows: 1,
-  },
-
-  // High-wing twin turboprop (Dash 8 / ATR)
-  turbopropHigh: {
-    id: 'turboprop-high',
-    family: 'turboprop-high',
-    category: 'Turboprop',
-    fuselageLength: 4.15,
-    fuselageRadius: 0.195,
-    fuselageOvalY: 1.05,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.1,
-    wingRootChord: 0.56,
-    wingTipChord: 0.24,
-    wingSweepDeg: 3.5,
-    wingDihedralDeg: 1.5,
-    wingZOffset: -0.1,
-    wingMount: 'high',
-    winglet: 'none',
-    engineCount: 2,
-    engineMount: 'underwing-prop',
-    engineRadius: 0.088,
-    engineLength: 0.56,
-    tTail: true,
-    tailHeight: 1.06,
-    tailSpan: 1.38,
-    windowRows: 1,
-  },
-
-  // Generic twin-jet fallback
-  genericJet: {
-    id: 'generic-jet',
-    family: 'generic-jet',
-    category: 'Airliner',
-    fuselageLength: 4.55,
-    fuselageRadius: 0.23,
-    fuselageOvalY: 1.03,
-    hasHump: false,
-    humpLengthRatio: 0,
-    doubleDeck: false,
-    wingspan: 4.2,
-    wingRootChord: 0.9,
-    wingTipChord: 0.22,
-    wingSweepDeg: 26,
-    wingDihedralDeg: 5.5,
-    wingZOffset: -0.05,
-    wingMount: 'low',
-    winglet: 'blended',
-    engineCount: 2,
-    engineMount: 'underwing',
-    engineRadius: 0.125,
-    engineLength: 0.46,
-    tTail: false,
-    tailHeight: 0.96,
-    tailSpan: 1.48,
-    windowRows: 1,
-  },
-};
-
-function scaleLength(spec: AircraftModelSpec, id: string, length: number, span?: number): AircraftModelSpec {
+function makeSpec(renderId: AircraftRenderId, category: AircraftCategory): AircraftModelSpec {
   return {
-    ...spec,
-    id,
-    fuselageLength: length,
-    wingspan: span ?? spec.wingspan,
+    renderId,
+    imageUrl: `/aircraft-renders/${renderId}.webp`,
+    category,
   };
 }
 
@@ -789,100 +67,132 @@ const BIZJET_PREFIXES = [
 
 export function resolveAircraftModelSpec(icaoType?: string): AircraftModelSpec {
   const code = (icaoType ?? '').trim().toUpperCase();
-  if (!code) return BASE_SPECS.genericJet;
+  if (!code) return makeSpec('a320', 'Airliner');
 
-  // Boeing 747 quad-hump
-  if (code === 'B748') return BASE_SPECS.quadHump8;
-  if (code === 'B744' || code === 'B742' || code === 'B743' || code === 'B74S') {
-    return BASE_SPECS.quadHump400;
+  // Quad-jet hump widebodies (Boeing 747 family)
+  if (
+    code === 'B744' ||
+    code === 'B748' ||
+    code === 'B742' ||
+    code === 'B743' ||
+    code === 'B74S'
+  ) {
+    return makeSpec('b747', 'Widebody');
   }
 
-  // Airbus A380 double-deck
-  if (code === 'A388') return BASE_SPECS.doubleDeckA380;
-
-  // Airbus A340 quad-single
-  if (code === 'A346') return BASE_SPECS.quadSingleStretch;
-  if (code === 'A342' || code === 'A343' || code === 'A345') {
-    return BASE_SPECS.quadSingleStd;
+  // Double-deck quad-jet (Airbus A380)
+  if (code === 'A388') {
+    return makeSpec('a380', 'Widebody');
   }
 
-  // Widebody twins
-  if (code === 'B77W' || code === 'B779') return BASE_SPECS.widebodyB777Raked;
-  if (code === 'B77L' || code === 'B778') {
-    return scaleLength(BASE_SPECS.widebodyB777Raked, 'widebody-b777-lr', 6.37, 6.48);
-  }
-  if (code === 'B773') return scaleLength(BASE_SPECS.widebodyB777Std, 'widebody-b777-300', 7.38);
-  if (code === 'B772') return BASE_SPECS.widebodyB777Std;
-
-  if (code === 'B788') return scaleLength(BASE_SPECS.widebodyB787, 'widebody-b787-8', 5.67);
-  if (code === 'B789') return BASE_SPECS.widebodyB787;
-  if (code === 'B78X') return scaleLength(BASE_SPECS.widebodyB787, 'widebody-b787-10', 6.83);
-
-  if (code === 'A359') return BASE_SPECS.widebodyA350;
-  if (code === 'A35K') return scaleLength(BASE_SPECS.widebodyA350, 'widebody-a350-1000', 7.38);
-
-  if (code === 'A332' || code === 'A338') {
-    return scaleLength(BASE_SPECS.widebodyA330, 'widebody-a330-short', 5.88);
-  }
-  if (code === 'A333' || code === 'A339') return BASE_SPECS.widebodyA330;
-  if (code === 'A306' || code === 'A310') {
-    return scaleLength(BASE_SPECS.widebodyB767, 'widebody-a300', 5.4, 4.78);
-  }
-  if (code === 'B762') return scaleLength(BASE_SPECS.widebodyB767, 'widebody-b767-200', 4.85);
-  if (code === 'B763') return BASE_SPECS.widebodyB767;
-  if (code === 'B764') {
-    return scaleLength(BASE_SPECS.widebodyB767, 'widebody-b767-400', 6.14, 5.26);
+  // Single-deck quad-jet (Airbus A340)
+  if (code === 'A342' || code === 'A343' || code === 'A345' || code === 'A346') {
+    return makeSpec('a340', 'Widebody');
   }
 
-  // Narrowbody twins
-  if (code === 'A318') return scaleLength(BASE_SPECS.narrowShortFence, 'narrow-a318', 3.56);
-  if (code === 'A319') return BASE_SPECS.narrowShortFence;
-  if (code === 'A320') return BASE_SPECS.narrowStdFence;
-  if (code === 'A321') return BASE_SPECS.narrowStretchFence;
-  if (code === 'A19N') return scaleLength(BASE_SPECS.narrowStdSharklet, 'narrow-a319neo', 3.92);
-  if (code === 'A20N') return BASE_SPECS.narrowStdSharklet;
-  if (code === 'A21N') return BASE_SPECS.narrowStretchSharklet;
-  if (code === 'BCS1' || code === 'A221') {
-    return scaleLength(BASE_SPECS.narrowStdSharklet, 'narrow-a220-100', 3.92, 3.85);
-  }
-  if (code === 'BCS3' || code === 'A223') {
-    return scaleLength(BASE_SPECS.narrowStdSharklet, 'narrow-a220-300', 4.3, 3.9);
+  // Boeing 777 family
+  if (
+    code === 'B772' ||
+    code === 'B77L' ||
+    code === 'B773' ||
+    code === 'B77W' ||
+    code === 'B778' ||
+    code === 'B779'
+  ) {
+    return makeSpec('b777', 'Widebody');
   }
 
-  if (code === 'B736') return scaleLength(BASE_SPECS.narrowB737NG, 'narrow-b737-600', 3.72);
-  if (code === 'B737') return scaleLength(BASE_SPECS.narrowB737NG, 'narrow-b737-700', 4.02);
-  if (code === 'B738') return BASE_SPECS.narrowB737NG;
-  if (code === 'B739') return scaleLength(BASE_SPECS.narrowB737NG, 'narrow-b737-900', 4.86);
-  if (code === 'B37M') return scaleLength(BASE_SPECS.narrowB737Max, 'narrow-b737-max7', 4.12);
-  if (code === 'B38M') return BASE_SPECS.narrowB737Max;
-  if (code === 'B39M') return scaleLength(BASE_SPECS.narrowB737Max, 'narrow-b737-max9', 4.92);
-  if (code === 'B3XM') return scaleLength(BASE_SPECS.narrowB737Max, 'narrow-b737-max10', 5.18);
-  if (code === 'B752') return BASE_SPECS.narrowB757;
-  if (code === 'B753') return scaleLength(BASE_SPECS.narrowB757, 'narrow-b757-300', 6.18);
+  // Boeing 787 Dreamliner family
+  if (code === 'B788' || code === 'B789' || code === 'B78X') {
+    return makeSpec('b787', 'Widebody');
+  }
 
-  // Tri-jets
-  if (code === 'MD11' || code === 'DC10') return BASE_SPECS.triJetMD11;
+  // Other twin widebodies (A350, A330, A300/A310, 767)
+  if (
+    code === 'A359' ||
+    code === 'A35K' ||
+    code === 'A332' ||
+    code === 'A333' ||
+    code === 'A338' ||
+    code === 'A339' ||
+    code === 'A306' ||
+    code === 'A310' ||
+    code === 'B762' ||
+    code === 'B763' ||
+    code === 'B764'
+  ) {
+    return makeSpec('a350', 'Widebody');
+  }
+
+  // Boeing narrowbodies (737 / MAX / 757)
+  if (
+    code === 'B736' ||
+    code === 'B737' ||
+    code === 'B738' ||
+    code === 'B739' ||
+    code === 'B37M' ||
+    code === 'B38M' ||
+    code === 'B39M' ||
+    code === 'B3XM' ||
+    code === 'B752' ||
+    code === 'B753'
+  ) {
+    return makeSpec('b737', 'Narrowbody');
+  }
+
+  // Airbus narrowbodies (A320 / neo / A220)
+  if (
+    code === 'A318' ||
+    code === 'A319' ||
+    code === 'A320' ||
+    code === 'A321' ||
+    code === 'A19N' ||
+    code === 'A20N' ||
+    code === 'A21N' ||
+    code === 'BCS1' ||
+    code === 'A221' ||
+    code === 'BCS3' ||
+    code === 'A223'
+  ) {
+    return makeSpec('a320', 'Narrowbody');
+  }
+
+  // Tri-jets (MD-11 / DC-10)
+  if (code === 'MD11' || code === 'DC10') {
+    return makeSpec('md11', 'Tri-jet');
+  }
 
   // Low-wing regional twins (Embraer E-Jets)
-  if (code === 'E170' || code === 'E175' || code === 'E75L' || code === 'E75S') {
-    return scaleLength(BASE_SPECS.regionalLowEjet, 'regional-e175', 3.92, 3.36);
-  }
-  if (code === 'E190' || code === 'E195' || code === 'E290' || code === 'E295') {
-    return BASE_SPECS.regionalLowEjet;
-  }
-
-  // Rear-engined T-tail regional
-  if (code === 'CRJ2') return scaleLength(BASE_SPECS.rearTTailRegional, 'regional-crj2', 3.45, 2.75);
-  if (code === 'CRJ7') return scaleLength(BASE_SPECS.rearTTailRegional, 'regional-crj7', 4.05, 3.05);
-  if (code === 'CRJ9' || code === 'CRJX') return BASE_SPECS.rearTTailRegional;
-  if (code === 'B712' || code === 'MD82' || code === 'MD83' || code === 'MD88') {
-    return scaleLength(BASE_SPECS.rearTTailRegional, 'regional-md', 4.82, 3.72);
-  }
-  if (code === 'E135' || code === 'E145') {
-    return scaleLength(BASE_SPECS.rearTTailRegional, 'regional-erj', 3.75, 2.7);
+  if (
+    code === 'E170' ||
+    code === 'E175' ||
+    code === 'E75L' ||
+    code === 'E75S' ||
+    code === 'E190' ||
+    code === 'E195' ||
+    code === 'E290' ||
+    code === 'E295'
+  ) {
+    return makeSpec('ejet', 'Regional');
   }
 
-  // Turboprops
+  // Rear-engined T-tail regional jets
+  if (
+    code === 'CRJ2' ||
+    code === 'CRJ7' ||
+    code === 'CRJ9' ||
+    code === 'CRJX' ||
+    code === 'B712' ||
+    code === 'MD82' ||
+    code === 'MD83' ||
+    code === 'MD88' ||
+    code === 'E135' ||
+    code === 'E145'
+  ) {
+    return makeSpec('crj', 'Regional');
+  }
+
+  // High-wing twin turboprops (Dash 8 / ATR / Saab 340 / Brasilia)
   if (
     code === 'DH8A' ||
     code === 'DH8B' ||
@@ -895,15 +205,15 @@ export function resolveAircraftModelSpec(icaoType?: string): AircraftModelSpec {
     code === 'SF34' ||
     code === 'E120'
   ) {
-    return BASE_SPECS.turbopropHigh;
+    return makeSpec('turboprop', 'Turboprop');
   }
 
   // Business jets
   if (BIZJET_PREFIXES.some((prefix) => code.startsWith(prefix))) {
-    return BASE_SPECS.rearTTailBizjet;
+    return makeSpec('crj', 'Business Jet');
   }
 
-  return BASE_SPECS.genericJet;
+  return makeSpec('a320', 'Airliner');
 }
 
 const MANUFACTURER_PREFIXES = [

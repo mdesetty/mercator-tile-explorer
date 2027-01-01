@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownRight,
@@ -27,8 +27,7 @@ import { getAirspaceName } from '../lib/sectorNames';
 import { getRankedAlternates } from '../lib/simulator';
 import { useFloatingCard } from '../lib/useFloatingCard';
 import type { AirportStation, OpsMode, TrackableAsset } from '../types/dispatch';
-
-const Aircraft3DViewer = lazy(() => import('./Aircraft3DViewer'));
+import { AircraftStudioStage } from './AircraftStudioStage';
 
 interface FlightCardProps {
   flight: TrackableAsset;
@@ -380,26 +379,18 @@ export function FlightCard({
             <div className="fc-media-stage">
               {activeSlide === '3d' ? (
                 <>
-                  <Suspense
-                    fallback={
-                      <div className="fc-3d-loading" aria-label="Loading 3D aircraft model">
-                        Loading 3D model…
-                      </div>
-                    }
-                  >
-                    <Aircraft3DViewer
-                      icaoType={resolvedIcaoType}
-                      modelLabel={displayModel}
-                      resetNonce={reset3dNonce}
-                    />
-                  </Suspense>
+                  <AircraftStudioStage
+                    imageUrl={modelSpec.imageUrl}
+                    modelLabel={displayModel}
+                    resetNonce={reset3dNonce}
+                  />
                   <div className="fc-stage-caption">Model · {displayModel}</div>
                   <button
                     type="button"
                     className="fc-stage-3d-btn"
                     onClick={() => setReset3dNonce((n) => n + 1)}
-                    title="Reset 3D camera angle"
-                    aria-label="Reset 3D camera angle"
+                    title="Reset model tilt"
+                    aria-label="Reset model tilt"
                   >
                     <Box size={15} />
                     <span>3D</span>
