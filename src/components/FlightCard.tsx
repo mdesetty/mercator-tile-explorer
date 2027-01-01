@@ -56,6 +56,7 @@ export function FlightCard({
 }: FlightCardProps) {
   const [confirmMessage, setConfirmMessage] = useState<string | null>(null);
   const [failedPhotoUrl, setFailedPhotoUrl] = useState<string | null>(null);
+  const [failedLiveryUrl, setFailedLiveryUrl] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
   const [slideState, setSlideState] = useState<{ flightId: string; slide: '3d' | 'photo' }>({
     flightId: flight.id,
@@ -108,6 +109,17 @@ export function FlightCard({
       : flight.carrierName;
   const displayReg = media?.registration || flight.registration;
   const photoUrl = media?.photoUrl && media.photoUrl !== failedPhotoUrl ? media.photoUrl : null;
+  const liveryUrl =
+    media?.liveryImageUrl && media.liveryImageUrl !== failedLiveryUrl
+      ? media.liveryImageUrl
+      : null;
+  const showingLivery = Boolean(liveryUrl);
+  const stageImageUrl = liveryUrl ?? modelSpec.imageUrl;
+  const liveryCaption = media?.liveryName
+    ? `Livery · ${media.liveryName}`
+    : displayReg
+      ? `Livery · ${displayReg}`
+      : 'Exact Livery';
   const altColor = getAltitudeColor(flight.altitudeFt);
   const badge = getAirlineBadgeStyle(flight.carrierIcao);
 
@@ -380,20 +392,33 @@ export function FlightCard({
               {activeSlide === '3d' ? (
                 <>
                   <AircraftStudioStage
-                    imageUrl={modelSpec.imageUrl}
+                    imageUrl={stageImageUrl}
                     modelLabel={displayModel}
                     resetNonce={reset3dNonce}
+                    variant={showingLivery ? 'livery' : 'studio'}
+                    onImageError={liveryUrl ? () => setFailedLiveryUrl(liveryUrl) : undefined}
                   />
-                  <div className="fc-stage-caption">Model · {displayModel}</div>
+                  <div className="fc-stage-caption">
+                    {showingLivery ? liveryCaption : `Model · ${displayModel}`}
+                  </div>
                   <button
                     type="button"
                     className="fc-stage-3d-btn"
                     onClick={() => setReset3dNonce((n) => n + 1)}
-                    title="Reset model tilt"
-                    aria-label="Reset model tilt"
+                    title={showingLivery ? 'Reset livery tilt' : 'Reset model tilt'}
+                    aria-label={showingLivery ? 'Reset livery tilt' : 'Reset model tilt'}
                   >
-                    <Box size={15} />
-                    <span>3D</span>
+                    {showingLivery ? (
+                      <>
+                        <Plane size={14} />
+                        <span>Livery</span>
+                      </>
+                    ) : (
+                      <>
+                        <Box size={15} />
+                        <span>3D</span>
+                      </>
+                    )}
                   </button>
                 </>
               ) : (
@@ -432,11 +457,24 @@ export function FlightCard({
                     type="button"
                     className="fc-stage-3d-btn"
                     onClick={() => setSlideState({ flightId: flight.id, slide: '3d' })}
-                    title="Switch back to 3D model"
-                    aria-label="Switch back to 3D model"
+                    title={
+                      showingLivery ? 'Switch back to livery view' : 'Switch back to 3D model'
+                    }
+                    aria-label={
+                      showingLivery ? 'Switch back to livery view' : 'Switch back to 3D model'
+                    }
                   >
-                    <Box size={15} />
-                    <span>3D</span>
+                    {showingLivery ? (
+                      <>
+                        <Plane size={14} />
+                        <span>Livery</span>
+                      </>
+                    ) : (
+                      <>
+                        <Box size={15} />
+                        <span>3D</span>
+                      </>
+                    )}
                   </button>
                 </>
               )}
@@ -446,7 +484,9 @@ export function FlightCard({
                   type="button"
                   role="tab"
                   aria-selected={activeSlide === '3d'}
-                  aria-label="3D aircraft model"
+                  aria-label={
+                    showingLivery ? 'Aircraft livery illustration' : '3D aircraft model'
+                  }
                   className={`fc-media-dot${activeSlide === '3d' ? ' is-active' : ''}`}
                   onClick={() => setSlideState({ flightId: flight.id, slide: '3d' })}
                 />
@@ -460,6 +500,18 @@ export function FlightCard({
                 />
               </div>
             </div>
+            {activeSlide === '3d' && showingLivery && (
+              <div className="fc-livery-credit">
+                Aircraft image:{' '}
+                <a
+                  href={media?.liveryPageUrl || 'https://everylivery.com'}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  everylivery.com
+                </a>
+              </div>
+            )}
           </div>
 
           {showAlternatesDrawer && (

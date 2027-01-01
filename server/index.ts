@@ -363,7 +363,10 @@ app.get('/api/aviation/aircraft/:hex', requireAuth, async (req, res) => {
     const reg = typeof req.query.reg === 'string' ? req.query.reg : undefined;
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
     const media = await lookupAircraftMedia({ hex, reg, type });
-    res.setHeader('Cache-Control', media.photoUrl ? 'public, max-age=3600' : 'public, max-age=300');
+    res.setHeader(
+      'Cache-Control',
+      media.photoUrl || media.liveryImageUrl ? 'public, max-age=3600' : 'public, max-age=300',
+    );
     res.json(media);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

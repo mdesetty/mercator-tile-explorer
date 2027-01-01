@@ -4,6 +4,8 @@ interface AircraftStudioStageProps {
   imageUrl: string;
   modelLabel: string;
   resetNonce?: number;
+  variant?: 'studio' | 'livery';
+  onImageError?: () => void;
 }
 
 const MAX_TILT_X_DEG = 5;
@@ -30,8 +32,11 @@ export function AircraftStudioStage({
   imageUrl,
   modelLabel,
   resetNonce = 0,
+  variant = 'studio',
+  onImageError,
 }: AircraftStudioStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const isLivery = variant === 'livery';
 
   useEffect(() => {
     if (resetNonce === 0) return;
@@ -75,7 +80,7 @@ export function AircraftStudioStage({
   return (
     <div
       ref={stageRef}
-      className="fc-studio-stage"
+      className={isLivery ? 'fc-studio-stage is-livery' : 'fc-studio-stage'}
       data-tilting="false"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -91,10 +96,16 @@ export function AircraftStudioStage({
     >
       <img
         src={imageUrl}
-        alt={`3D studio render of ${modelLabel}`}
-        className="fc-studio-img"
-        width={768}
-        height={432}
+        alt={
+          isLivery
+            ? `${modelLabel} airline livery illustration`
+            : `3D studio render of ${modelLabel}`
+        }
+        className={isLivery ? 'fc-studio-img is-livery' : 'fc-studio-img'}
+        width={isLivery ? undefined : 768}
+        height={isLivery ? undefined : 432}
+        referrerPolicy={isLivery ? 'no-referrer' : undefined}
+        onError={onImageError}
         draggable={false}
       />
       <div className="fc-studio-sheen" aria-hidden="true" />

@@ -155,4 +155,7 @@ export interface AircraftMediaResponse {
   photoPageUrl: string | null;
   photographer: string | null;
   matchKind: 'exact-livery' | 'aircraft-type' | 'none';
+  liveryImageUrl: string | null;
+  liveryPageUrl: string | null;
+  liveryName: string | null;
 }
