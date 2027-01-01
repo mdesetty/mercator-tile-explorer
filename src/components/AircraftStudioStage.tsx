@@ -93,6 +93,8 @@ export function AircraftStudioStage({
         src={imageUrl}
         alt={`3D studio render of ${modelLabel}`}
         className="fc-studio-img"
+        width={768}
+        height={432}
         draggable={false}
       />
       <div className="fc-studio-sheen" aria-hidden="true" />
