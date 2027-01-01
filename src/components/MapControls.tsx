@@ -11,6 +11,7 @@ import {
   Tag,
 } from 'lucide-react';
 import type { TilesetSummary } from '../lib/api';
+import type { FlightSelectionStyle } from '../types/dispatch';
 import type { BasemapTheme, ProjectionMode } from './MapCanvas';
 
 const THEMES: { id: BasemapTheme; label: string }[] = [
@@ -18,6 +19,12 @@ const THEMES: { id: BasemapTheme; label: string }[] = [
   { id: 'light', label: 'Light' },
   { id: 'grayscale', label: 'Grey' },
   { id: 'white', label: 'White' },
+];
+
+const SELECTION_STYLES: { id: FlightSelectionStyle; label: string }[] = [
+  { id: 'box', label: 'Box' },
+  { id: 'pulse', label: 'Pulse' },
+  { id: 'off', label: 'Off' },
 ];
 
 interface MapControlsProps {
@@ -36,6 +43,8 @@ interface MapControlsProps {
   onToggleRadar: () => void;
   showAirports: boolean;
   onToggleAirports: () => void;
+  flightSelectionStyle: FlightSelectionStyle;
+  onFlightSelectionStyleChange: (style: FlightSelectionStyle) => void;
   theme: BasemapTheme;
   onThemeChange: (theme: BasemapTheme) => void;
   tilesets: TilesetSummary[];
@@ -69,6 +78,8 @@ export function MapControls({
   onToggleRadar,
   showAirports,
   onToggleAirports,
+  flightSelectionStyle,
+  onFlightSelectionStyleChange,
   theme,
   onThemeChange,
   tilesets,
@@ -227,6 +238,26 @@ export function MapControls({
               <Palette size={13} />
               <span>{showAltitudeLegend ? 'On' : 'Off'}</span>
             </button>
+          </div>
+
+          <div>
+            <div className="control-header" style={{ marginBottom: 7 }}>
+              <span className="control-label">Selected Flight</span>
+            </div>
+            <div className="selection-style-grid" role="group" aria-label="Selected flight indicator style">
+              {SELECTION_STYLES.map((item) => (
+                <button
+                  key={item.id}
+                  id={`selection-style-${item.id}`}
+                  type="button"
+                  aria-pressed={flightSelectionStyle === item.id}
+                  className={`theme-btn ${flightSelectionStyle === item.id ? 'active' : ''}`}
+                  onClick={() => onFlightSelectionStyleChange(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>

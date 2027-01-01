@@ -1,4 +1,4 @@
-import type { BasemapTheme } from '../types/dispatch';
+import type { BasemapTheme, FlightSelectionStyle } from '../types/dispatch';
 
 const PREFS_KEY = 'aerodispatch.prefs.v1';
 
@@ -13,6 +13,7 @@ export interface SavedPrefs {
   showAirports?: boolean;
   showTileCard?: boolean;
   showAltitudeLegend?: boolean;
+  flightSelectionStyle?: FlightSelectionStyle;
 }
 
 export function loadPrefs(): SavedPrefs {

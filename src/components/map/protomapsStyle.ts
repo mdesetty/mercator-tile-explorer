@@ -26,6 +26,7 @@ import {
   SOURCE_SIGMETS,
   SOURCE_SIGMET_LABELS,
   AIRCRAFT_ICON_ID,
+  SELECTION_BOX_ICON_ID,
   type BasemapTheme,
 } from './constants';
 
@@ -589,11 +590,14 @@ export function buildProtomapsStyle(
       },
     },
 
-    // Pulsating Radar Beacon underneath Selected Aircraft
+    // Pulsating Radar Beacon underneath Selected Aircraft (hidden unless user chooses 'pulse')
     {
       id: 'aviation-selected-beacon-pulse',
       type: 'circle',
       source: SOURCE_SELECTED_BEACON,
+      layout: {
+        visibility: 'none',
+      },
       paint: {
         'circle-radius': 18,
         'circle-color': [
@@ -623,6 +627,9 @@ export function buildProtomapsStyle(
       id: 'aviation-selected-beacon-halo',
       type: 'circle',
       source: SOURCE_SELECTED_BEACON,
+      layout: {
+        visibility: 'none',
+      },
       paint: {
         'circle-radius': 13,
         'circle-color': [
@@ -661,19 +668,24 @@ export function buildProtomapsStyle(
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
         'text-field': [
-          'step',
-          ['zoom'],
+          'case',
+          ['==', ['get', 'isSelected'], true],
+          '',
           [
-            'case',
-            ['any', ['==', ['get', 'isSelected'], true], ['!=', ['get', 'severity'], 'nominal']],
+            'step',
+            ['zoom'],
+            [
+              'case',
+              ['!=', ['get', 'severity'], 'nominal'],
+              ['get', 'callsign'],
+              '',
+            ],
+            3.8,
             ['get', 'callsign'],
-            '',
           ],
-          3.8,
-          ['get', 'callsign'],
         ],
         'text-font': ['Noto Sans Medium'],
-        'text-size': ['case', ['==', ['get', 'isSelected'], true], 12, 10],
+        'text-size': 10,
         'text-offset': [0, 1.35],
         'text-anchor': 'top',
         'text-allow-overlap': false,
@@ -695,8 +707,6 @@ export function buildProtomapsStyle(
         'icon-halo-width': 1.2,
         'text-color': [
           'case',
-          ['==', ['get', 'isSelected'], true],
-          '#7dd3fc',
           ['==', ['get', 'severity'], 'critical'],
           '#fda4af',
           ['==', ['get', 'severity'], 'warning'],
@@ -705,6 +715,80 @@ export function buildProtomapsStyle(
         ],
         'text-halo-color': isDark ? 'rgba(2, 6, 23, 0.92)' : 'rgba(255, 255, 255, 0.92)',
         'text-halo-width': 1.6,
+      },
+    },
+
+    // Corner-bracket Reticle Box around Selected Aircraft (default selection indicator)
+    {
+      id: 'aviation-selected-box',
+      type: 'symbol',
+      source: SOURCE_SELECTED_BEACON,
+      layout: {
+        'icon-image': SELECTION_BOX_ICON_ID,
+        'icon-size': 0.96,
+        'icon-rotation-alignment': 'viewport',
+        'icon-pitch-alignment': 'viewport',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+        visibility: 'visible',
+      },
+      paint: {
+        'icon-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          '#34d399',
+          'diverting',
+          '#34d399',
+          [
+            'match',
+            ['get', 'severity'],
+            'critical',
+            '#fb7185',
+            'warning',
+            '#fbbf24',
+            isDark ? '#5eead4' : '#0d9488',
+          ],
+        ],
+        'icon-halo-color': isDark ? 'rgba(2, 6, 23, 0.8)' : 'rgba(255, 255, 255, 0.88)',
+        'icon-halo-width': 1.6,
+      },
+    },
+
+    // Dedicated Callsign Label above Selected Aircraft (never collides with reticle box)
+    {
+      id: 'aviation-selected-callsign',
+      type: 'symbol',
+      source: SOURCE_SELECTED_BEACON,
+      layout: {
+        'text-field': ['get', 'callsign'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': 12,
+        'text-offset': [0, -2.15],
+        'text-anchor': 'bottom',
+        'text-allow-overlap': true,
+        'text-ignore-placement': true,
+      },
+      paint: {
+        'text-color': [
+          'match',
+          ['get', 'phase'],
+          'rerouted',
+          isDark ? '#34d399' : '#047857',
+          'diverting',
+          isDark ? '#34d399' : '#047857',
+          [
+            'match',
+            ['get', 'severity'],
+            'critical',
+            isDark ? '#fda4af' : '#be123c',
+            'warning',
+            isDark ? '#fcd34d' : '#b45309',
+            isDark ? '#5eead4' : '#0f766e',
+          ],
+        ],
+        'text-halo-color': isDark ? 'rgba(2, 6, 23, 0.94)' : 'rgba(255, 255, 255, 0.95)',
+        'text-halo-width': 2.2,
       },
     },
   ];

@@ -16,6 +16,7 @@ import { getAirspaceName } from '../lib/sectorNames';
 import { isMobileLandscapeViewport, isMobileViewport } from '../lib/useIsMobile';
 import type {
   AirportStation,
+  FlightSelectionStyle,
   SigmetHazard,
   TrackableAsset,
 } from '../types/dispatch';
@@ -49,6 +50,7 @@ import {
   SOURCE_SIGMET_LABELS,
   escapeHtml,
   registerAircraftIcon,
+  registerSelectionBoxIcon,
   sleep,
   type BasemapTheme,
   type ProjectionMode,
@@ -92,6 +94,7 @@ interface MapCanvasProps {
   showSigmets: boolean;
   showRadar: boolean;
   showAirports: boolean;
+  flightSelectionStyle?: FlightSelectionStyle;
   hasRadarData: boolean;
   flights: TrackableAsset[];
   sectorFlights: TrackableAsset[];
@@ -122,6 +125,7 @@ export function MapCanvas({
   showSigmets,
   showRadar,
   showAirports,
+  flightSelectionStyle = 'box',
   flights,
   sectorFlights,
   selectedFlightId,
@@ -156,6 +160,7 @@ export function MapCanvas({
   const showSigmetsRef = useRef(showSigmets);
   const showRadarRef = useRef(showRadar);
   const showAirportsRef = useRef(showAirports);
+  const flightSelectionStyleRef = useRef<FlightSelectionStyle>(flightSelectionStyle);
   const flightsRef = useRef(flights);
   const sectorFlightsRef = useRef(sectorFlights);
   const selectedFlightIdRef = useRef(selectedFlightId);
@@ -407,6 +412,29 @@ export function MapCanvas({
         showRadarRef.current ? 'visible' : 'none',
       );
     }
+
+    const selStyle = flightSelectionStyleRef.current;
+    if (map.getLayer('aviation-selected-box')) {
+      map.setLayoutProperty(
+        'aviation-selected-box',
+        'visibility',
+        selStyle === 'box' ? 'visible' : 'none',
+      );
+    }
+    if (map.getLayer('aviation-selected-beacon-pulse')) {
+      map.setLayoutProperty(
+        'aviation-selected-beacon-pulse',
+        'visibility',
+        selStyle === 'pulse' ? 'visible' : 'none',
+      );
+    }
+    if (map.getLayer('aviation-selected-beacon-halo')) {
+      map.setLayoutProperty(
+        'aviation-selected-beacon-halo',
+        'visibility',
+        selStyle === 'pulse' ? 'visible' : 'none',
+      );
+    }
   };
 
   const applySelectionHighlight = (tile: TileCoord | null) => {
@@ -478,6 +506,7 @@ export function MapCanvas({
     const syncReady = () => {
       styleReadyRef.current = true;
       registerAircraftIcon(map);
+      registerSelectionBoxIcon(map);
       syncGridZoomForCamera(map.getZoom(), false);
       refreshAviationLayers();
       refreshGridAndSectorHeat();
@@ -635,8 +664,9 @@ export function MapCanvas({
     );
   }, [tilesetId, theme]);
 
-  // Sync live flights, routes, SIGMETs, airports, radar, and sector heat efficiently
+  // Sync live flights, routes, SIGMETs, airports, radar, selection style, and sector heat efficiently
   useEffect(() => {
+    flightSelectionStyleRef.current = flightSelectionStyle;
     refreshAviationLayers();
     refreshGridAndSectorHeat();
     const map = mapRef.current;
@@ -648,6 +678,7 @@ export function MapCanvas({
     flights,
     sectorFlights,
     selectedFlightId,
+    flightSelectionStyle,
     sigmets,
     airports,
     gridZoom,
@@ -666,9 +697,9 @@ export function MapCanvas({
     }
   }, [selectedTileFilter, showTileLabels]);
 
-  // Continuous 60fps pulsating radar beacon animation around the selected aircraft
+  // Continuous 60fps pulsating radar beacon animation around the selected aircraft (only in 'pulse' mode)
   useEffect(() => {
-    if (!selectedFlightId) return;
+    if (!selectedFlightId || flightSelectionStyle !== 'pulse') return;
 
     let rafId: number | null = null;
     const cycleMs = 1550;
@@ -717,7 +748,7 @@ export function MapCanvas({
         cancelAnimationFrame(rafId);
       }
     };
-  }, [selectedFlightId]);
+  }, [selectedFlightId, flightSelectionStyle]);
 
   // Three-Stage 3D Globe Rotate -> Blue Sector Highlight -> Smooth 2D Tactical Map Choreography
   useEffect(() => {

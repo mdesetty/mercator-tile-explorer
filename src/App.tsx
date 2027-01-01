@@ -41,6 +41,7 @@ import { useDispatchSimulator } from './lib/useDispatchSimulator';
 import { useIsMobile, useIsMobileLandscape } from './lib/useIsMobile';
 import type {
   AirportStation,
+  FlightSelectionStyle,
   OpsMode,
   SimulatorScenarioId,
   TrackableAsset,
@@ -67,6 +68,9 @@ export function App() {
   const [showSigmets, setShowSigmets] = useState<boolean>(initialPrefs.showSigmets ?? true);
   const [showRadar, setShowRadar] = useState<boolean>(initialPrefs.showRadar ?? false);
   const [showAirports, setShowAirports] = useState<boolean>(initialPrefs.showAirports ?? true);
+  const [flightSelectionStyle, setFlightSelectionStyle] = useState<FlightSelectionStyle>(
+    initialPrefs.flightSelectionStyle ?? 'box',
+  );
 
   // Operations desk mode & filtering
   const [opsMode, setOpsMode] = useState<OpsMode>('live');
@@ -149,6 +153,7 @@ export function App() {
       showAirports,
       showTileCard,
       showAltitudeLegend,
+      flightSelectionStyle,
     });
   }, [
     theme,
@@ -161,6 +166,7 @@ export function App() {
     showAirports,
     showTileCard,
     showAltitudeLegend,
+    flightSelectionStyle,
   ]);
 
   // Load local Protomaps archives
@@ -553,6 +559,7 @@ export function App() {
         showSigmets={showSigmets}
         showRadar={showRadar}
         showAirports={showAirports}
+        flightSelectionStyle={flightSelectionStyle}
         hasRadarData={Boolean(liveWeather.radar)}
         flights={visibleFlights}
         sectorFlights={activeFlights}
@@ -639,6 +646,8 @@ export function App() {
             onToggleRadar={() => setShowRadar((prev) => !prev)}
             showAirports={showAirports}
             onToggleAirports={() => setShowAirports((prev) => !prev)}
+            flightSelectionStyle={flightSelectionStyle}
+            onFlightSelectionStyleChange={setFlightSelectionStyle}
             theme={theme}
             onThemeChange={setTheme}
             tilesets={tilesets}
@@ -768,6 +777,8 @@ export function App() {
             onToggleRadar={() => setShowRadar((prev) => !prev)}
             showAirports={showAirports}
             onToggleAirports={() => setShowAirports((prev) => !prev)}
+            flightSelectionStyle={flightSelectionStyle}
+            onFlightSelectionStyleChange={setFlightSelectionStyle}
             theme={theme}
             onThemeChange={setTheme}
             tilesets={tilesets}
