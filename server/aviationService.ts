@@ -50,13 +50,25 @@ interface RouteCacheEntry {
   fetchedAtMs: number;
 }
 
+export interface CorridorCacheEntry {
+  flights: TrackableAsset[];
+  fetchedAtMs: number;
+}
+
+const CORRIDOR_STALE_GRACE_MS = 90 * 1000;
+const ADSB_CORRIDOR_CONCURRENCY = 3;
+const ADSB_BATCH_DELAY_MS = 120;
+const ROUTE_ENRICH_BUDGET_MS = 800;
+
 let cachedAdsbFlights: TrackableAsset[] = [];
 let adsbFetchedAtMs = 0;
 let adsbUpstreamOk = false;
 let adsbUpstreamNote: string | undefined;
 let adsbFetchInFlight: Promise<void> | null = null;
+const corridorCache = new Map<string, CorridorCacheEntry>();
 
 const routeCache = new Map<string, RouteCacheEntry>();
+const routeFetchInFlight = new Map<string, Promise<RouteCacheEntry>>();
 const airportLookupCache = new Map<string, AirportRef | null>();
 const ROUTE_HIT_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours for matched callsigns
 const ROUTE_MISS_TTL_MS = 30 * 60 * 1000; // 30 minutes for unknown callsigns
@@ -369,6 +381,25 @@ export async function lookupFlightRoute(rawCallsign: string): Promise<RouteCache
     }
   }
 
+  const inFlight = routeFetchInFlight.get(callsign);
+  if (inFlight) return inFlight;
+
+  const promise = (async (): Promise<RouteCacheEntry> => {
+    try {
+      return await fetchFlightRouteUncached(callsign, now);
+    } finally {
+      routeFetchInFlight.delete(callsign);
+    }
+  })();
+
+  routeFetchInFlight.set(callsign, promise);
+  return promise;
+}
+
+async function fetchFlightRouteUncached(
+  callsign: string,
+  now: number,
+): Promise<RouteCacheEntry> {
   // Primary free route feed: adsbdb.com (returns full origin/destination airport coordinates + airline)
   try {
     const data = await fetchJson<{
@@ -531,12 +562,26 @@ export async function enrichFlightRoutes(flights: TrackableAsset[], maxBatch = 1
 
   if (toQuery.length === 0) return;
 
-  await Promise.allSettled(
+  const warmPromise = Promise.allSettled(
     toQuery.map(async (f) => {
       const entry = await lookupFlightRoute(f.callsign);
       applyRouteMetrics(f, entry);
     }),
   );
+  warmPromise.catch(() => {});
+
+  let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+  const budgetPromise = new Promise<void>((resolve) => {
+    budgetTimer = setTimeout(resolve, ROUTE_ENRICH_BUDGET_MS);
+  });
+
+  try {
+    await Promise.race([warmPromise, budgetPromise]);
+  } finally {
+    if (budgetTimer !== undefined) {
+      clearTimeout(budgetTimer);
+    }
+  }
 }
 
 function recordFlightTrail(
@@ -580,90 +625,182 @@ function recordFlightTrail(
   return entry.points.length >= 2 ? entry.points.slice() : undefined;
 }
 
-async function refreshAdsbCache(): Promise<void> {
-  const now = Date.now();
-  const results = await Promise.allSettled(
-    ADSB_CORRIDORS.map((c) =>
-      fetchJson<{ ac?: RawAdsbAircraft[] }>(
-        `https://api.adsb.lol/v2/lat/${c.lat}/lon/${c.lon}/dist/${c.dist}`,
-        undefined,
-        5000,
-      ),
-    ),
-  );
+export interface CorridorMergeOutcome {
+  flights: TrackableAsset[];
+  freshCorridors: number;
+  carriedCorridors: number;
+}
 
-  const byHex = new Map<string, TrackableAsset>();
-  let succeeded = 0;
+export function mergeCorridorSnapshots(
+  corridorNames: readonly string[],
+  freshByCorridor: ReadonlyMap<string, TrackableAsset[] | null>,
+  cache: Map<string, CorridorCacheEntry>,
+  nowMs: number,
+  graceMs = CORRIDOR_STALE_GRACE_MS,
+): CorridorMergeOutcome {
+  let freshCorridors = 0;
+  let carriedCorridors = 0;
 
-  for (const r of results) {
-    if (r.status !== 'fulfilled' || !Array.isArray(r.value?.ac)) continue;
-    succeeded += 1;
+  for (const name of corridorNames) {
+    const fresh = freshByCorridor.get(name) ?? null;
+    const prev = cache.get(name);
+    const prevWithinGrace = Boolean(prev && nowMs - prev.fetchedAtMs <= graceMs);
 
-    for (const ac of r.value.ac) {
-      if (!ac.hex || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
-      if (ac.alt_baro === 'ground') continue;
-
-      const altFt =
-        typeof ac.alt_baro === 'number'
-          ? Math.round(ac.alt_baro)
-          : typeof ac.alt_geom === 'number'
-            ? Math.round(ac.alt_geom)
-            : 0;
-      if (altFt < 800) continue; // skip surface/taxi traffic
-
-      const callsign = (ac.flight || '').trim().toUpperCase();
-      if (!callsign) continue;
-
-      const carrierMatch = callsign.match(/^([A-Z]{3})\d/);
-      const carrierIcao = carrierMatch ? carrierMatch[1] : callsign.slice(0, 3);
-      const carrierName = CARRIER_DIRECTORY[carrierIcao] || carrierIcao;
-      const vRate = typeof ac.baro_rate === 'number' ? Math.round(ac.baro_rate) : 0;
-      const gs = typeof ac.gs === 'number' ? Math.round(ac.gs) : 0;
-      const heading =
-        typeof ac.track === 'number' ? ((Math.round(ac.track) % 360) + 360) % 360 : 0;
-      const { alerts, severity } = evaluateLiveAlerts(ac, altFt, vRate);
-
-      byHex.set(ac.hex, {
-        id: ac.hex,
-        callsign,
-        carrierIcao,
-        carrierName,
-        vehicleClass: inferVehicleClass(carrierIcao, callsign),
-        aircraftType: (ac.t || 'JET').toUpperCase(),
-        registration: ac.r,
-        lat: ac.lat,
-        lon: ac.lon,
-        altitudeFt: altFt,
-        verticalRateFpm: vRate,
-        groundSpeedKts: gs,
-        headingDeg: heading,
-        squawk: ac.squawk?.trim(),
-        phase: inferPhase(altFt, vRate),
-        severity,
-        alerts,
-        source: 'adsb-live',
-        updatedAtMs: now,
-      });
+    if (fresh !== null && fresh.length > 0) {
+      cache.set(name, { flights: fresh, fetchedAtMs: nowMs });
+      freshCorridors += 1;
+    } else if (fresh !== null && fresh.length === 0) {
+      if (prevWithinGrace && prev && prev.flights.length > 0) {
+        // Hold last known aircraft during a transient empty response
+        carriedCorridors += 1;
+      } else {
+        cache.set(name, { flights: [], fetchedAtMs: nowMs });
+        freshCorridors += 1;
+      }
+    } else if (prevWithinGrace && prev) {
+      carriedCorridors += 1;
+    } else {
+      cache.delete(name);
     }
   }
 
-  if (succeeded > 0) {
-    for (const [hex, flight] of byHex) {
-      const trail = recordFlightTrail(hex, flight.callsign, flight.lon, flight.lat, now);
-      if (trail) {
-        flight.trail = trail;
+  const byHex = new Map<string, { flight: TrackableAsset; fetchedAtMs: number }>();
+  for (const entry of cache.values()) {
+    for (const flight of entry.flights) {
+      const existing = byHex.get(flight.id);
+      if (!existing || entry.fetchedAtMs >= existing.fetchedAtMs) {
+        byHex.set(flight.id, { flight, fetchedAtMs: entry.fetchedAtMs });
       }
     }
-    for (const [hex, entry] of flightTrailStore) {
-      if (now - entry.lastSeenMs > TRAIL_STALE_MS) {
-        flightTrailStore.delete(hex);
+  }
+
+  return {
+    flights: Array.from(byHex.values(), (v) => v.flight),
+    freshCorridors,
+    carriedCorridors,
+  };
+}
+
+function parseCorridorAircraft(rawList: RawAdsbAircraft[], nowMs: number): TrackableAsset[] {
+  const flights: TrackableAsset[] = [];
+
+  for (const ac of rawList) {
+    if (!ac.hex || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') continue;
+    if (ac.alt_baro === 'ground') continue;
+
+    const altFt =
+      typeof ac.alt_baro === 'number'
+        ? Math.round(ac.alt_baro)
+        : typeof ac.alt_geom === 'number'
+          ? Math.round(ac.alt_geom)
+          : 0;
+    if (altFt < 800) continue; // skip surface/taxi traffic
+
+    const callsign = (ac.flight || '').trim().toUpperCase();
+    if (!callsign) continue;
+
+    const carrierMatch = callsign.match(/^([A-Z]{3})\d/);
+    const carrierIcao = carrierMatch ? carrierMatch[1] : callsign.slice(0, 3);
+    const carrierName = CARRIER_DIRECTORY[carrierIcao] || carrierIcao;
+    const vRate = typeof ac.baro_rate === 'number' ? Math.round(ac.baro_rate) : 0;
+    const gs = typeof ac.gs === 'number' ? Math.round(ac.gs) : 0;
+    const heading =
+      typeof ac.track === 'number' ? ((Math.round(ac.track) % 360) + 360) % 360 : 0;
+    const { alerts, severity } = evaluateLiveAlerts(ac, altFt, vRate);
+
+    flights.push({
+      id: ac.hex,
+      callsign,
+      carrierIcao,
+      carrierName,
+      vehicleClass: inferVehicleClass(carrierIcao, callsign),
+      aircraftType: (ac.t || 'JET').toUpperCase(),
+      registration: ac.r,
+      lat: ac.lat,
+      lon: ac.lon,
+      altitudeFt: altFt,
+      verticalRateFpm: vRate,
+      groundSpeedKts: gs,
+      headingDeg: heading,
+      squawk: ac.squawk?.trim(),
+      phase: inferPhase(altFt, vRate),
+      severity,
+      alerts,
+      source: 'adsb-live',
+      updatedAtMs: nowMs,
+    });
+  }
+
+  return flights;
+}
+
+async function refreshAdsbCache(): Promise<void> {
+  const now = Date.now();
+  const freshByCorridor = new Map<string, TrackableAsset[] | null>();
+
+  for (let i = 0; i < ADSB_CORRIDORS.length; i += ADSB_CORRIDOR_CONCURRENCY) {
+    if (i > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, ADSB_BATCH_DELAY_MS));
+    }
+    const batch = ADSB_CORRIDORS.slice(i, i + ADSB_CORRIDOR_CONCURRENCY);
+    const results = await Promise.allSettled(
+      batch.map((c) =>
+        fetchJson<{ ac?: RawAdsbAircraft[] }>(
+          `https://api.adsb.lol/v2/lat/${c.lat}/lon/${c.lon}/dist/${c.dist}`,
+          undefined,
+          5000,
+        ),
+      ),
+    );
+
+    for (let j = 0; j < batch.length; j += 1) {
+      const corridor = batch[j];
+      const r = results[j];
+      if (r.status === 'fulfilled' && Array.isArray(r.value?.ac)) {
+        freshByCorridor.set(corridor.name, parseCorridorAircraft(r.value.ac, now));
+      } else {
+        freshByCorridor.set(corridor.name, null);
       }
     }
-    cachedAdsbFlights = Array.from(byHex.values());
+  }
+
+  const merged = mergeCorridorSnapshots(
+    ADSB_CORRIDORS.map((c) => c.name),
+    freshByCorridor,
+    corridorCache,
+    now,
+  );
+
+  for (const flight of merged.flights) {
+    if (flight.updatedAtMs !== now) continue;
+    const trail = recordFlightTrail(flight.id, flight.callsign, flight.lon, flight.lat, now);
+    if (trail) {
+      flight.trail = trail;
+    }
+  }
+  for (const [hex, entry] of flightTrailStore) {
+    if (now - entry.lastSeenMs > TRAIL_STALE_MS) {
+      flightTrailStore.delete(hex);
+    }
+  }
+
+  if (merged.flights.length > 0 || merged.freshCorridors > 0) {
+    cachedAdsbFlights = merged.flights;
     adsbFetchedAtMs = now;
-    adsbUpstreamOk = true;
-    adsbUpstreamNote = `Live adsb.lol (${succeeded}/${ADSB_CORRIDORS.length} global corridors)`;
+    adsbUpstreamOk = merged.freshCorridors > 0 || merged.carriedCorridors > 0;
+    if (merged.freshCorridors === ADSB_CORRIDORS.length) {
+      adsbUpstreamNote = `Live adsb.lol (${merged.freshCorridors}/${ADSB_CORRIDORS.length} global corridors)`;
+    } else if (merged.freshCorridors > 0 && merged.carriedCorridors > 0) {
+      adsbUpstreamNote = `Live adsb.lol (${merged.freshCorridors}/${ADSB_CORRIDORS.length} live · ${merged.carriedCorridors} cached)`;
+    } else if (merged.freshCorridors > 0) {
+      adsbUpstreamNote = `Live adsb.lol (${merged.freshCorridors}/${ADSB_CORRIDORS.length} global corridors)`;
+    } else {
+      adsbUpstreamNote = `Live adsb.lol (reconnecting — holding ${merged.carriedCorridors} cached corridors)`;
+    }
   } else {
+    if (now - adsbFetchedAtMs > CORRIDOR_STALE_GRACE_MS) {
+      cachedAdsbFlights = [];
+    }
     adsbUpstreamOk = false;
     adsbUpstreamNote = 'Live ADS-B upstream temporarily unavailable — try Simulator mode';
   }

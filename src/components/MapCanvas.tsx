@@ -153,6 +153,7 @@ export function MapCanvas({
   const animationRunIdRef = useRef(0);
   const pulseFrameRef = useRef<number | null>(null);
   const lastReportedProjectionRef = useRef<ProjectionMode>('globe');
+  const lastGridSignatureRef = useRef<string>('');
 
   const gridZoomRef = useRef(gridZoom);
   const showGridRef = useRef(showGrid);
@@ -301,7 +302,7 @@ export function MapCanvas({
     }
   };
 
-  const refreshGridAndSectorHeat = () => {
+  const refreshGridAndSectorHeat = (force = true) => {
     const map = mapRef.current;
     if (!map) return;
 
@@ -311,6 +312,9 @@ export function MapCanvas({
     if (!lineSrc || !labelSrc || !heatSrc) return;
 
     if (!showGridRef.current) {
+      const sig = 'hidden';
+      if (!force && lastGridSignatureRef.current === sig) return;
+      lastGridSignatureRef.current = sig;
       lineSrc.setData(EMPTY_FC);
       labelSrc.setData(EMPTY_FC);
       heatSrc.setData(EMPTY_FC);
@@ -323,6 +327,14 @@ export function MapCanvas({
       sectorFlightsRef.current,
       activeSigmets,
     );
+    const countSig = Array.from(countsByKey.entries())
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${k}:${v.count}:${v.maxSeverity}`)
+      .join(',');
+    const sig = `${gridZoomRef.current}|${showTileLabelsRef.current ? 1 : 0}|${countSig}`;
+    if (!force && sig === lastGridSignatureRef.current) return;
+    lastGridSignatureRef.current = sig;
+
     heatSrc.setData(heat);
 
     const bounds = map.getBounds();
@@ -362,7 +374,7 @@ export function MapCanvas({
     });
   };
 
-  const refreshAviationLayers = () => {
+  const refreshFlightLayers = () => {
     const map = mapRef.current;
     if (!map) return;
 
@@ -386,24 +398,39 @@ export function MapCanvas({
       origRouteSrc.setData(routes.originalFc);
       endpointsSrc?.setData(routes.endpointsFc);
     }
+  };
+
+  const refreshSigmetLayers = () => {
+    const map = mapRef.current;
+    if (!map) return;
 
     const sigmetSrc = map.getSource(SOURCE_SIGMETS) as maplibregl.GeoJSONSource | undefined;
     const sigmetLabelSrc = map.getSource(SOURCE_SIGMET_LABELS) as maplibregl.GeoJSONSource | undefined;
-    if (sigmetSrc && sigmetLabelSrc) {
-      if (!showSigmetsRef.current) {
-        sigmetSrc.setData(EMPTY_FC);
-        sigmetLabelSrc.setData(EMPTY_FC);
-      } else {
-        const { polygonsFc, labelsFc } = buildSigmetGeoJson(sigmetsRef.current);
-        sigmetSrc.setData(polygonsFc);
-        sigmetLabelSrc.setData(labelsFc);
-      }
+    if (!sigmetSrc || !sigmetLabelSrc) return;
+
+    if (!showSigmetsRef.current) {
+      sigmetSrc.setData(EMPTY_FC);
+      sigmetLabelSrc.setData(EMPTY_FC);
+    } else {
+      const { polygonsFc, labelsFc } = buildSigmetGeoJson(sigmetsRef.current);
+      sigmetSrc.setData(polygonsFc);
+      sigmetLabelSrc.setData(labelsFc);
     }
+  };
+
+  const refreshAirportLayers = () => {
+    const map = mapRef.current;
+    if (!map) return;
 
     const apSrc = map.getSource(SOURCE_AIRPORTS) as maplibregl.GeoJSONSource | undefined;
     if (apSrc) {
       apSrc.setData(showAirportsRef.current ? buildAirportGeoJson(airportsRef.current) : EMPTY_FC);
     }
+  };
+
+  const refreshLayerVisibility = () => {
+    const map = mapRef.current;
+    if (!map) return;
 
     if (map.getLayer('aviation-radar-layer')) {
       map.setLayoutProperty(
@@ -435,6 +462,13 @@ export function MapCanvas({
         selStyle === 'pulse' ? 'visible' : 'none',
       );
     }
+  };
+
+  const refreshAviationLayers = () => {
+    refreshFlightLayers();
+    refreshSigmetLayers();
+    refreshAirportLayers();
+    refreshLayerVisibility();
   };
 
   const applySelectionHighlight = (tile: TileCoord | null) => {
@@ -650,6 +684,7 @@ export function MapCanvas({
     if (!map) return;
 
     styleReadyRef.current = false;
+    lastGridSignatureRef.current = '';
     map.setStyle(
       buildProtomapsStyle(
         tilesetId,
@@ -664,30 +699,42 @@ export function MapCanvas({
     );
   }, [tilesetId, theme]);
 
-  // Sync live flights, routes, SIGMETs, airports, radar, selection style, and sector heat efficiently
+  // 350ms dead-reckoning updates ONLY flight, beacon, and selected-route GeoJSON sources
+  useEffect(() => {
+    refreshFlightLayers();
+  }, [flights, selectedFlightId]);
+
+  // Update sector heat & grid labels only when per-tile counts or severities change
+  useEffect(() => {
+    refreshGridAndSectorHeat(false);
+  }, [sectorFlights]);
+
+  // Update SIGMET polygons/labels & sector heat when weather changes
+  useEffect(() => {
+    refreshSigmetLayers();
+    refreshGridAndSectorHeat(true);
+  }, [sigmets, showSigmets]);
+
+  // Update airport METAR station markers when weather/visibility changes
+  useEffect(() => {
+    refreshAirportLayers();
+  }, [airports, showAirports]);
+
+  // Update radar and selection reticle layer visibility flags
   useEffect(() => {
     flightSelectionStyleRef.current = flightSelectionStyle;
-    refreshAviationLayers();
-    refreshGridAndSectorHeat();
+    refreshLayerVisibility();
+  }, [showRadar, flightSelectionStyle]);
+
+  // Update Mercator grid lines, labels, and hover highlight when grid controls change
+  useEffect(() => {
+    refreshGridAndSectorHeat(true);
     const map = mapRef.current;
     if (map && !showGrid) {
       const hoverSrc = map.getSource(SOURCE_HOVER) as maplibregl.GeoJSONSource | undefined;
       if (hoverSrc) hoverSrc.setData(EMPTY_FC);
     }
-  }, [
-    flights,
-    sectorFlights,
-    selectedFlightId,
-    flightSelectionStyle,
-    sigmets,
-    airports,
-    gridZoom,
-    showGrid,
-    showTileLabels,
-    showSigmets,
-    showRadar,
-    showAirports,
-  ]);
+  }, [gridZoom, showGrid, showTileLabels]);
 
   // Keep blue Web Mercator tile highlight strictly synced to the active cell/tile filter
   useEffect(() => {

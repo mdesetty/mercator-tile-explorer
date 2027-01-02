@@ -39,16 +39,38 @@ export function useAviationFeeds(
     };
   }, []);
 
-  // Poll live ADS-B flights every 10s when in Live mode
+  // Poll live ADS-B flights sequentially (10s after each response) when in Live mode
   useEffect(() => {
     if (opsMode !== 'live') return;
     let mounted = true;
     let activeController: AbortController | null = null;
+    let timerId: number | null = null;
+    let inFlight = false;
+
+    const clearTimer = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      clearTimer();
+      if (!mounted) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        void poll();
+      }, 10_000);
+    };
 
     const poll = async () => {
+      if (!mounted || (typeof document !== 'undefined' && document.hidden)) return;
+      clearTimer();
       activeController?.abort();
       const reqController = new AbortController();
       activeController = reqController;
+      inFlight = true;
       try {
         const res = await fetchLiveFlights(
           selectedCarriers,
@@ -56,33 +78,77 @@ export function useAviationFeeds(
           reqController.signal,
         );
         if (!mounted || reqController.signal.aborted) return;
-        setRawLiveFlights(res.flights);
-        setLiveFlightsRendered(res.flights);
-        setLiveTotalTracked(res.totalTracked);
+        const isDegradedEmpty = !res.upstreamOk && res.flights.length === 0;
+        if (!isDegradedEmpty) {
+          setRawLiveFlights(res.flights);
+          setLiveFlightsRendered(res.flights);
+          setLiveTotalTracked(res.totalTracked);
+        }
         setLiveUpstreamNote(res.upstreamNote);
       } catch (err) {
         if ((err as Error).name !== 'AbortError' && mounted && !reqController.signal.aborted) {
           setLiveUpstreamNote('Live ADS-B feed temporarily unreachable — switch to Simulator');
         }
+      } finally {
+        if (activeController === reqController) {
+          activeController = null;
+          inFlight = false;
+        }
+        scheduleNext();
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (!mounted || typeof document === 'undefined') return;
+      if (document.hidden) {
+        clearTimer();
+        return;
+      }
+      if (!inFlight) {
+        clearTimer();
+        void poll();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     void poll();
-    const interval = window.setInterval(() => void poll(), 10_000);
     return () => {
       mounted = false;
+      clearTimer();
       activeController?.abort();
-      window.clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, [opsMode, selectedCarriers, includeAllCarriers]);
 
-  // Smooth dead-reckoning interpolation between live 10s ADS-B polls
+  // Smooth dead-reckoning interpolation between live 10s ADS-B polls (paused when tab is hidden)
   useEffect(() => {
     if (opsMode !== 'live' || rawLiveFlights.length === 0) return;
-    const interval = window.setInterval(() => {
+
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       setLiveFlightsRendered(deadReckonLiveFlights(rawLiveFlights, Date.now()));
-    }, 350);
-    return () => window.clearInterval(interval);
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        tick();
+      }
+    };
+
+    const interval = window.setInterval(tick, 350);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    return () => {
+      window.clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [opsMode, rawLiveFlights]);
 
   return {
