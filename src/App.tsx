@@ -27,6 +27,13 @@ import {
   type TilesetSummary,
 } from './lib/api';
 import { GLOBE_WORLD_ZOOM } from './components/map/constants';
+import {
+  initCarrierFilter,
+  selectAllCarriersFilter,
+  selectOnlyCarrierFilter,
+  toggleCarrierFilter,
+  type CarrierFilterState,
+} from './lib/carrierFilter';
 import { runDispatchCommand } from './lib/dispatchCommandRunner';
 import { latLonToTile, mapZoomToGridZoom, type TileCoord } from './lib/mercator';
 import { getAirspaceName } from './lib/sectorNames';
@@ -75,12 +82,11 @@ export function App() {
   // Operations desk mode & filtering
   const [opsMode, setOpsMode] = useState<OpsMode>('live');
   const [railOpen, setRailOpen] = useState<boolean>(true);
-  const [selectedCarriers, setSelectedCarriers] = useState<string[]>(
-    initialPrefs.carriers ?? ['UAL', 'DAL', 'AAL'],
+  const [carrierFilter, setCarrierFilter] = useState<CarrierFilterState>(() =>
+    initCarrierFilter(initialPrefs),
   );
-  const [includeAllCarriers, setIncludeAllCarriers] = useState<boolean>(
-    initialPrefs.includeAll ?? false,
-  );
+  const selectedCarriers = carrierFilter.carriers;
+  const includeAllCarriers = carrierFilter.includeAll;
   const [alertsOnly, setAlertsOnly] = useState<boolean>(false);
 
   // Live ADS-B + Aviation Weather feeds
@@ -189,14 +195,10 @@ export function App() {
 
   // Compute active flights, SIGMETs, and airports for current mode
   const activeFlights = useMemo<TrackableAsset[]>(() => {
-    if (opsMode === 'live') {
-      return liveFlightsRendered;
-    }
-    const base = simState.flights;
+    const base = opsMode === 'live' ? liveFlightsRendered : simState.flights;
     if (includeAllCarriers || selectedCarriers.length === 0) return base;
     const set = new Set(selectedCarriers);
-    const filtered = base.filter((f) => set.has(f.carrierIcao));
-    return filtered.length > 0 ? filtered : base;
+    return base.filter((f) => set.has(f.carrierIcao));
   }, [opsMode, liveFlightsRendered, simState.flights, includeAllCarriers, selectedCarriers]);
 
   const activeSigmets = useMemo(() => {
@@ -428,7 +430,7 @@ export function App() {
         setScenarioId(sc);
         setSimState(createSimulatorState(sc));
         setSimPlaying(true);
-        setIncludeAllCarriers(true);
+        setCarrierFilter(selectAllCarriersFilter());
         setAlertsOnly(false);
         setShowSigmets(true);
         setWorldResetNonce((n) => n + 1);
@@ -449,6 +451,19 @@ export function App() {
     setWorldResetNonce((n) => n + 1);
   }, []);
 
+  // Carrier chip toggling
+  const handleToggleCarrier = useCallback((icao: string) => {
+    setCarrierFilter((prev) => toggleCarrierFilter(prev, icao));
+  }, []);
+
+  const handleSelectAllCarriers = useCallback(() => {
+    setCarrierFilter(selectAllCarriersFilter());
+  }, []);
+
+  const handleSelectOnlyCarrier = useCallback((icao: string) => {
+    setCarrierFilter(selectOnlyCarrierFilter(icao));
+  }, []);
+
   // Structured voice & command bar execution
   const handleSubmitCommand = useCallback(
     async (rawText: string) =>
@@ -462,8 +477,8 @@ export function App() {
         onSelectPlace: handleSelectPlace,
         onResetWorld: handleResetWorld,
         onOpsModeChange: handleOpsModeChange,
-        setIncludeAllCarriers,
-        setSelectedCarriers,
+        onSelectAllCarriers: handleSelectAllCarriers,
+        onSelectOnlyCarrier: handleSelectOnlyCarrier,
         setAlertsOnly,
         setRailOpen,
         setShowRadar,
@@ -478,25 +493,15 @@ export function App() {
       flashCommandFeedback,
       handleOpsModeChange,
       handleResetWorld,
+      handleSelectAllCarriers,
       handleSelectFlight,
+      handleSelectOnlyCarrier,
       handleSelectPlace,
       opsMode,
       selectedFlightId,
       setSimState,
     ],
   );
-
-  // Carrier chip toggling
-  const handleToggleCarrier = useCallback((icao: string) => {
-    setIncludeAllCarriers(false);
-    setSelectedCarriers((prev) => {
-      if (prev.includes(icao)) {
-        const next = prev.filter((c) => c !== icao);
-        return next.length > 0 ? next : [icao];
-      }
-      return [...prev, icao];
-    });
-  }, []);
 
   const handleReplayAnimation = useCallback(() => {
     if (selectedFlight) {
@@ -623,7 +628,7 @@ export function App() {
             alertsOnly={alertsOnly}
             upstreamNote={liveUpstreamNote}
             onToggleCarrier={handleToggleCarrier}
-            onSelectAllCarriers={() => setIncludeAllCarriers(true)}
+            onSelectAllCarriers={handleSelectAllCarriers}
             onToggleAlertsOnly={() => setAlertsOnly((a) => !a)}
             onClearTileFilter={handleClearTileFilter}
             onSelectFlight={(f) => handleSelectFlight(f, false)}
@@ -802,7 +807,7 @@ export function App() {
                 alertsOnly={alertsOnly}
                 upstreamNote={liveUpstreamNote}
                 onToggleCarrier={handleToggleCarrier}
-                onSelectAllCarriers={() => setIncludeAllCarriers(true)}
+                onSelectAllCarriers={handleSelectAllCarriers}
                 onToggleAlertsOnly={() => setAlertsOnly((a) => !a)}
                 onClearTileFilter={handleClearTileFilter}
                 onSelectFlight={(f) => handleSelectFlight(f, false)}

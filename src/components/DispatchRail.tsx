@@ -173,18 +173,26 @@ export function DispatchRail({
           <button
             id="carrier-filter-all"
             type="button"
+            aria-pressed={includeAllCarriers}
             className={`carrier-pill ${includeAllCarriers ? 'active' : ''}`}
             onClick={onSelectAllCarriers}
           >
             All
           </button>
-          {CARRIER_PRESETS.map((code) => {
+          {(includeAllCarriers
+            ? CARRIER_PRESETS
+            : [
+                ...CARRIER_PRESETS,
+                ...selectedCarriers.filter((code) => !CARRIER_PRESETS.includes(code)),
+              ]
+          ).map((code) => {
             const active = !includeAllCarriers && selectedCarriers.includes(code);
             return (
               <button
                 key={code}
                 id={`carrier-filter-${code.toLowerCase()}`}
                 type="button"
+                aria-pressed={active}
                 className={`carrier-pill ${active ? 'active' : ''}`}
                 onClick={() => onToggleCarrier(code)}
               >

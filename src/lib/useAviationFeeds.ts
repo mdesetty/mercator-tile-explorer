@@ -43,20 +43,25 @@ export function useAviationFeeds(
   useEffect(() => {
     if (opsMode !== 'live') return;
     let mounted = true;
-    let controller = new AbortController();
+    let activeController: AbortController | null = null;
 
     const poll = async () => {
-      controller.abort();
-      controller = new AbortController();
+      activeController?.abort();
+      const reqController = new AbortController();
+      activeController = reqController;
       try {
-        const res = await fetchLiveFlights(selectedCarriers, includeAllCarriers, controller.signal);
-        if (!mounted) return;
+        const res = await fetchLiveFlights(
+          selectedCarriers,
+          includeAllCarriers,
+          reqController.signal,
+        );
+        if (!mounted || reqController.signal.aborted) return;
         setRawLiveFlights(res.flights);
         setLiveFlightsRendered(res.flights);
         setLiveTotalTracked(res.totalTracked);
         setLiveUpstreamNote(res.upstreamNote);
       } catch (err) {
-        if ((err as Error).name !== 'AbortError' && mounted) {
+        if ((err as Error).name !== 'AbortError' && mounted && !reqController.signal.aborted) {
           setLiveUpstreamNote('Live ADS-B feed temporarily unreachable — switch to Simulator');
         }
       }
@@ -66,7 +71,7 @@ export function useAviationFeeds(
     const interval = window.setInterval(() => void poll(), 10_000);
     return () => {
       mounted = false;
-      controller.abort();
+      activeController?.abort();
       window.clearInterval(interval);
     };
   }, [opsMode, selectedCarriers, includeAllCarriers]);

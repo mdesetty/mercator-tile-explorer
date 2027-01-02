@@ -12,8 +12,8 @@ export interface CommandRunnerDeps {
   onSelectPlace: (place: GeocodeResult) => void;
   onResetWorld: () => void;
   onOpsModeChange: (mode: OpsMode, scenarioId?: SimulatorScenarioId) => void;
-  setIncludeAllCarriers: (v: boolean) => void;
-  setSelectedCarriers: (v: string[]) => void;
+  onSelectAllCarriers: () => void;
+  onSelectOnlyCarrier: (icao: string) => void;
   setAlertsOnly: (v: boolean) => void;
   setRailOpen: (v: boolean) => void;
   setShowRadar: (v: boolean) => void;
@@ -47,10 +47,9 @@ export async function runDispatchCommand(rawText: string, deps: CommandRunnerDep
     case 'filter-carrier':
       deps.flashCommandFeedback(intent.summary);
       if (intent.carrierIcao === 'ALL') {
-        deps.setIncludeAllCarriers(true);
+        deps.onSelectAllCarriers();
       } else {
-        deps.setIncludeAllCarriers(false);
-        deps.setSelectedCarriers([intent.carrierIcao]);
+        deps.onSelectOnlyCarrier(intent.carrierIcao);
       }
       deps.setAlertsOnly(false);
       deps.setRailOpen(true);
